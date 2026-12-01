@@ -1,0 +1,136 @@
+{
+  "manifestVersion": 2,
+  "id": "tab-auto-rename",
+  "name": "Auto-name agent tabs",
+  "version": "0.1.0",
+  "execution": "trusted-worker",
+  "main": "src/main.ts",
+  "engines": {
+    "orca": ">=1.4.284"
+  },
+  "capabilities": [
+    {
+      "kind": "agent:read"
+    },
+    {
+      "kind": "workspace:read"
+    },
+    {
+      "kind": "storage:own"
+    },
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "terminal:read"
+    },
+    {
+      "kind": "secrets:own"
+    }
+  ],
+  "contributes": {
+    "panels": [
+      {
+        "id": "control",
+        "title": "Auto-name",
+        "icon": "edit",
+        "entry": "panel/index.html",
+        "ui": "html"
+      }
+    ],
+    "events": [
+      {
+        "on": "agent.status.changed"
+      },
+      {
+        "on": "workspace.changed"
+      },
+      {
+        "on": "workspace.removed"
+      }
+    ],
+    "settings": [
+      {
+        "key": "enabled",
+        "title": "Automatic tab naming",
+        "type": "boolean",
+        "default": true
+      },
+      {
+        "key": "provider",
+        "title": "Summary provider",
+        "type": "string",
+        "default": "heuristic",
+        "enum": [
+          "heuristic",
+          "openai-compatible",
+          "anthropic",
+          "local-http"
+        ]
+      },
+      {
+        "key": "endpoint",
+        "title": "Full model API endpoint",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "model",
+        "title": "Model name",
+        "type": "string",
+        "default": ""
+      },
+      {
+        "key": "language",
+        "title": "Title language",
+        "type": "string",
+        "default": "auto",
+        "enum": [
+          "auto",
+          "zh",
+          "en"
+        ]
+      },
+      {
+        "key": "maxTitleLength",
+        "title": "Maximum title length",
+        "type": "integer",
+        "default": 32,
+        "minimum": 8,
+        "maximum": 80
+      },
+      {
+        "key": "debounceMs",
+        "title": "Completion delay (ms)",
+        "type": "integer",
+        "default": 1200,
+        "minimum": 250,
+        "maximum": 10000
+      },
+      {
+        "key": "cliPath",
+        "title": "Absolute Orca CLI path",
+        "type": "string",
+        "default": ""
+      }
+    ],
+    "commands": [
+      {
+        "id": "toggle",
+        "title": "Toggle automatic tab naming"
+      },
+      {
+        "id": "resume",
+        "title": "Resume automatic naming for a paused tab"
+      }
+    ],
+    "statusBarItems": [
+      {
+        "id": "naming",
+        "text": "Auto-name",
+        "tooltip": "Toggle automatic tab naming",
+        "command": "toggle"
+      }
+    ]
+  }
+}

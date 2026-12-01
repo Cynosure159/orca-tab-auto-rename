@@ -1,0 +1,657 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Auto-name Agent Tabs</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+        --bg: var(--orca-bg, #16181d);
+        --surface: var(--orca-surface, #1e2128);
+        --surface-hover: var(--orca-surface-hover, #262a33);
+        --border: var(--orca-border, rgba(255, 255, 255, 0.1));
+        --fg: var(--orca-fg, #e6e8ec);
+        --fg-muted: var(--orca-fg-muted, #9aa2b1);
+        --accent: var(--orca-accent, #5b8def);
+        --accent-fg: var(--orca-accent-fg, #ffffff);
+        --success: var(--orca-success, #3fb950);
+        --warning: var(--orca-warning, #d29922);
+        --danger: var(--orca-danger, #f85149);
+        --radius: 8px;
+      }
+
+      html.light {
+        --bg: var(--orca-bg, #f6f7f9);
+        --surface: var(--orca-surface, #ffffff);
+        --surface-hover: var(--orca-surface-hover, #f0f2f5);
+        --border: var(--orca-border, rgba(15, 23, 42, 0.12));
+        --fg: var(--orca-fg, #181c24);
+        --fg-muted: var(--orca-fg-muted, #5c667a);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+        padding: 0;
+        background: var(--bg);
+        color: var(--fg);
+        font-family: var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+        font-size: 13px;
+        line-height: 1.45;
+      }
+
+      .panel {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        padding: 12px;
+        max-width: 520px;
+      }
+
+      .header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .header-main {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .header-actions {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .title {
+        margin: 0;
+        font-size: 14px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        padding: 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .card-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .card-title {
+        margin: 0;
+        font-size: 12px;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+        color: var(--fg-muted);
+      }
+
+      .badge {
+        display: inline-flex;
+        align-items: center;
+        padding: 2px 7px;
+        border-radius: 999px;
+        font-size: 11px;
+        font-weight: 500;
+        border: 1px solid var(--border);
+        white-space: nowrap;
+      }
+
+      .badge-neutral {
+        color: var(--fg-muted);
+        background: transparent;
+      }
+
+      .badge-success {
+        color: var(--success);
+        border-color: color-mix(in srgb, var(--success) 40%, transparent);
+        background: color-mix(in srgb, var(--success) 12%, transparent);
+      }
+
+      .badge-warning {
+        color: var(--warning);
+        border-color: color-mix(in srgb, var(--warning) 40%, transparent);
+        background: color-mix(in srgb, var(--warning) 12%, transparent);
+      }
+
+      .meta-grid {
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .meta-row {
+        display: grid;
+        grid-template-columns: 74px minmax(0, 1fr);
+        align-items: baseline;
+        gap: 8px;
+      }
+
+      .meta-row dt {
+        color: var(--fg-muted);
+        font-size: 12px;
+      }
+
+      .meta-row dd {
+        margin: 0;
+        min-width: 0;
+      }
+
+      .mono {
+        font-family: var(--orca-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+        font-size: 12px;
+      }
+
+      .truncate {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .hint {
+        margin: 0;
+        font-size: 12px;
+        color: var(--fg-muted);
+      }
+
+      .secret-controls {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .input {
+        width: 100%;
+        padding: 7px 9px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+        color: var(--fg);
+        font-size: 12px;
+        font-family: inherit;
+        outline: none;
+      }
+
+      .input:focus {
+        border-color: var(--accent);
+      }
+
+      .input:disabled {
+        opacity: 0.55;
+        cursor: not-allowed;
+      }
+
+      .form-actions {
+        display: flex;
+        gap: 8px;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        padding: 6px 10px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: transparent;
+        color: var(--fg);
+        font-size: 12px;
+        font-weight: 500;
+        font-family: inherit;
+        cursor: pointer;
+        transition: background-color 0.12s ease, opacity 0.12s ease;
+      }
+
+      .btn:hover:not(:disabled) {
+        background: var(--surface-hover);
+      }
+
+      .btn:disabled {
+        opacity: 0.48;
+        cursor: not-allowed;
+      }
+
+      .btn-primary {
+        background: var(--accent);
+        border-color: transparent;
+        color: var(--accent-fg);
+      }
+
+      .btn-primary:hover:not(:disabled) {
+        opacity: 0.9;
+        background: var(--accent);
+      }
+
+      .btn-danger {
+        color: var(--danger);
+        border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+      }
+
+      .btn-danger:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--danger) 12%, transparent);
+      }
+
+      .btn-ghost {
+        color: var(--fg-muted);
+      }
+
+      .paused-list {
+        list-style: none;
+        margin: 0;
+        padding: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .paused-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 7px 9px;
+        border-radius: 6px;
+        border: 1px solid var(--border);
+        background: var(--bg);
+      }
+
+      .paused-info {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .paused-label {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12px;
+      }
+
+      .empty {
+        margin: 0;
+        padding: 8px 0 2px;
+        font-size: 12px;
+        color: var(--fg-muted);
+        text-align: center;
+      }
+
+      .feedback {
+        padding: 8px 10px;
+        border-radius: 6px;
+        font-size: 12px;
+        border: 1px solid var(--border);
+        background: var(--surface);
+      }
+
+      .feedback-error {
+        color: var(--danger);
+        border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+      }
+
+      .feedback-success {
+        color: var(--success);
+        border-color: color-mix(in srgb, var(--success) 40%, transparent);
+      }
+
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="panel">
+      <header class="header">
+        <div class="header-main">
+          <h1 class="title">Auto-name</h1>
+          <span id="status-badge" class="badge badge-neutral">Loading…</span>
+        </div>
+        <div class="header-actions">
+          <button id="refresh-btn" class="btn btn-ghost" type="button" title="Refresh status">
+            Refresh
+          </button>
+          <button id="toggle-btn" class="btn btn-primary" type="button" disabled>
+            Enable
+          </button>
+        </div>
+      </header>
+
+      <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
+
+      <section class="card" aria-labelledby="cred-heading">
+        <div class="card-head">
+          <h2 id="cred-heading" class="card-title">Model API Credential</h2>
+          <span id="cred-badge" class="badge badge-neutral">—</span>
+        </div>
+
+        <dl class="meta-grid">
+          <div class="meta-row">
+            <dt>Provider</dt>
+            <dd id="provider-value" class="mono">—</dd>
+          </div>
+          <div class="meta-row">
+            <dt>Endpoint</dt>
+            <dd id="endpoint-value" class="mono truncate">—</dd>
+          </div>
+          <div class="meta-row">
+            <dt>Keystore</dt>
+            <dd id="protection-value" class="mono">—</dd>
+          </div>
+        </dl>
+
+        <p id="cred-hint" class="hint"></p>
+
+        <div class="secret-controls" role="group" aria-labelledby="cred-heading">
+          <label class="sr-only" for="secret-input">API key</label>
+          <input
+            id="secret-input"
+            class="input"
+            type="password"
+            placeholder="Paste API key (stored in OS keyring)"
+            autocomplete="new-password"
+            spellcheck="false"
+            disabled
+          />
+          <div class="form-actions">
+            <button id="save-secret-btn" class="btn btn-primary" type="button" disabled>
+              Save key
+            </button>
+            <button id="delete-secret-btn" class="btn btn-danger" type="button" disabled>
+              Remove
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <section class="card" aria-labelledby="paused-heading">
+        <div class="card-head">
+          <h2 id="paused-heading" class="card-title">Paused Tabs</h2>
+          <span id="paused-count" class="badge badge-neutral">0</span>
+        </div>
+        <p class="hint">
+          Tabs you rename manually are paused automatically. Resume individual tabs below.
+        </p>
+        <ul id="paused-list" class="paused-list"></ul>
+        <p id="paused-empty" class="empty" hidden>No paused tabs.</p>
+      </section>
+    </main>
+
+    <script>
+      (() => {
+        const statusBadge = document.getElementById('status-badge')
+        const toggleBtn = document.getElementById('toggle-btn')
+        const refreshBtn = document.getElementById('refresh-btn')
+        const feedbackEl = document.getElementById('feedback')
+
+        const credBadge = document.getElementById('cred-badge')
+        const providerValue = document.getElementById('provider-value')
+        const endpointValue = document.getElementById('endpoint-value')
+        const protectionValue = document.getElementById('protection-value')
+        const credHint = document.getElementById('cred-hint')
+        const secretInput = document.getElementById('secret-input')
+        const saveSecretBtn = document.getElementById('save-secret-btn')
+        const deleteSecretBtn = document.getElementById('delete-secret-btn')
+
+        const pausedCount = document.getElementById('paused-count')
+        const pausedList = document.getElementById('paused-list')
+        const pausedEmpty = document.getElementById('paused-empty')
+
+        let state = {
+          loaded: false,
+          enabled: true,
+          secretStatus: null,
+          paused: []
+        }
+        let currentScopeKey = null
+        let mutating = false
+        let refreshing = false
+        let refreshGen = 0
+
+        function showFeedback(message, tone = 'neutral') {
+          feedbackEl.textContent = message
+          feedbackEl.className =
+            'feedback' +
+            (tone === 'error' ? ' feedback-error' : tone === 'success' ? ' feedback-success' : '')
+          feedbackEl.hidden = !message
+        }
+
+        function setBadge(el, text, tone = 'neutral') {
+          el.textContent = text
+          el.className = 'badge badge-' + tone
+        }
+
+        function isBusy() {
+          return mutating || refreshing
+        }
+
+        function render() {
+          const locked = isBusy() || !state.loaded
+          toggleBtn.disabled = locked
+          refreshBtn.disabled = isBusy()
+
+          if (!state.loaded) return
+
+          setBadge(statusBadge, state.enabled ? 'Enabled' : 'Paused', state.enabled ? 'success' : 'warning')
+          toggleBtn.textContent = state.enabled ? 'Pause' : 'Enable'
+
+          const status = state.secretStatus || {}
+          providerValue.textContent = status.provider || 'heuristic'
+          endpointValue.textContent = status.endpoint || '(not configured)'
+          endpointValue.title = status.endpoint || ''
+          protectionValue.textContent = status.protection === 'os-keyring' ? 'OS keyring' : 'Unavailable'
+
+          const isHeuristic = status.provider === 'heuristic'
+          const hasScope = Boolean(status.secretKey)
+          const keyringReady = status.protection === 'os-keyring'
+
+          if (isHeuristic) {
+            setBadge(credBadge, 'Local only', 'neutral')
+            credHint.textContent = 'Heuristic mode runs locally and does not require an API key.'
+          } else if (!hasScope) {
+            setBadge(credBadge, 'Endpoint required', 'warning')
+            credHint.textContent = 'Set a valid http(s) endpoint in Orca Settings before saving an API key.'
+          } else if (!keyringReady) {
+            setBadge(credBadge, 'Keystore unavailable', 'warning')
+            credHint.textContent = 'OS keyring is unavailable; external model requests fall back to local heuristic mode.'
+          } else if (status.configured) {
+            setBadge(credBadge, 'Configured', 'success')
+            credHint.textContent = 'An API key is stored in the OS keyring for this provider and endpoint origin.'
+          } else {
+            setBadge(credBadge, 'Not set', 'warning')
+            credHint.textContent = 'Enter an API key to enable external summarization for this endpoint.'
+          }
+
+          const canWrite = !locked && !isHeuristic && hasScope && keyringReady
+          secretInput.disabled = !canWrite
+          saveSecretBtn.disabled = !canWrite
+          deleteSecretBtn.disabled = !canWrite || !status.configured
+
+          const items = Array.isArray(state.paused) ? state.paused : []
+          pausedList.replaceChildren()
+          pausedCount.textContent = String(items.length)
+          pausedEmpty.hidden = items.length > 0
+
+          for (const item of items) {
+            const li = document.createElement('li')
+            li.className = 'paused-item'
+
+            const info = document.createElement('div')
+            info.className = 'paused-info'
+
+            const kindBadge = document.createElement('span')
+            kindBadge.className = 'badge badge-neutral'
+            kindBadge.textContent = item.kind === 'chat' ? 'Chat' : 'Terminal'
+
+            const label = document.createElement('span')
+            label.className = 'paused-label'
+            label.textContent = item.label
+            label.title = item.label
+
+            info.append(kindBadge, label)
+
+            const btn = document.createElement('button')
+            btn.type = 'button'
+            btn.className = 'btn'
+            btn.textContent = 'Resume'
+            btn.disabled = locked
+            btn.addEventListener('click', () => {
+              void runMutation(async () => {
+                const result = await window.orca.plugin.request('targets.resume', { key: item.key })
+                if (result && result.resumed) {
+                  showFeedback('Tab will auto-name again on the next completed turn.', 'success')
+                }
+              }, 'Failed to resume tab.')
+            })
+
+            li.append(info, btn)
+            pausedList.append(li)
+          }
+        }
+
+        async function refresh() {
+          if (!window.orca) {
+            showFeedback('Orca frame API is unavailable.', 'error')
+            return
+          }
+          const gen = ++refreshGen
+          refreshing = true
+          render()
+          try {
+            const [settings, secretStatus, paused] = await Promise.all([
+              window.orca.settings.get(),
+              window.orca.plugin.request('secrets.status'),
+              window.orca.plugin.request('targets.listPaused')
+            ])
+            if (gen !== refreshGen) return
+            const nextScopeKey = secretStatus && secretStatus.secretKey ? secretStatus.secretKey : null
+            if (nextScopeKey !== currentScopeKey) {
+              secretInput.value = ''
+              currentScopeKey = nextScopeKey
+            }
+            state = {
+              loaded: true,
+              enabled: settings.enabled !== false,
+              secretStatus,
+              paused: Array.isArray(paused) ? paused : []
+            }
+          } catch {
+            if (gen !== refreshGen) return
+            showFeedback('Failed to load plugin status.', 'error')
+          } finally {
+            if (gen === refreshGen) {
+              refreshing = false
+              render()
+            }
+          }
+        }
+
+        async function runMutation(action, errorMessage) {
+          if (!window.orca || mutating || refreshing || !state.loaded) return
+          mutating = true
+          showFeedback('')
+          render()
+          try {
+            await action()
+          } catch (err) {
+            if (err && err.code === 'conflict') {
+              secretInput.value = ''
+              showFeedback('Provider or endpoint changed. Reloaded current scope; please retry.', 'error')
+            } else {
+              showFeedback(errorMessage, 'error')
+            }
+          } finally {
+            mutating = false
+            await refresh()
+          }
+        }
+
+        function handleSaveSecret() {
+          if (!window.orca || isBusy() || !state.loaded) return
+          const expectedSecretKey = currentScopeKey
+          const value = secretInput.value.trim()
+          if (!expectedSecretKey) {
+            showFeedback('Configure a valid provider and endpoint first.', 'error')
+            return
+          }
+          if (!value) {
+            showFeedback('Enter a non-empty API key.', 'error')
+            return
+          }
+          void runMutation(async () => {
+            await window.orca.plugin.request('secrets.set', { value, expectedSecretKey })
+            secretInput.value = ''
+            showFeedback('API key saved to OS keyring.', 'success')
+          }, 'Failed to save API key.')
+        }
+
+        toggleBtn.addEventListener('click', () => {
+          const nextEnabled = !state.enabled
+          void runMutation(async () => {
+            await window.orca.settings.set('enabled', nextEnabled)
+          }, 'Could not update automatic naming state.')
+        })
+
+        refreshBtn.addEventListener('click', () => {
+          if (!mutating) void refresh()
+        })
+
+        saveSecretBtn.addEventListener('click', handleSaveSecret)
+
+        secretInput.addEventListener('keydown', event => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            handleSaveSecret()
+          }
+        })
+
+        deleteSecretBtn.addEventListener('click', () => {
+          const expectedSecretKey = currentScopeKey
+          if (!expectedSecretKey) return
+          void runMutation(async () => {
+            await window.orca.plugin.request('secrets.delete', { expectedSecretKey })
+            secretInput.value = ''
+            showFeedback('API key removed.', 'success')
+          }, 'Failed to remove API key.')
+        })
+
+        if (window.orca) {
+          window.orca.settings.onDidChange(() => {
+            if (!mutating) void refresh()
+          })
+          void refresh()
+        }
+      })()
+    </script>
+  </body>
+</html>

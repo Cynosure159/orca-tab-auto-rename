@@ -1,0 +1,16 @@
+{
+  "name": "orca-tab-auto-rename",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "build": "tsc --noEmit",
+    "validate": "\"${ORCA_CLI_COMMAND:-orca-ide}\" plugin validate . --json",
+    "test": "\"${ORCA_CLI_COMMAND:-orca-ide}\" plugin test . --json"
+  },
+  "devDependencies": {
+    "@types/node": "22.20.5",
+    "typescript": "5.9.3"
+  }
+}
