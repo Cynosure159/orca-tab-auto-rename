@@ -1,0 +1,34 @@
+# Dependencies
+node_modules/
+
+# Build & TypeScript outputs
+dist/
+build/
+*.tsbuildinfo
+
+# Generated Orca plugin typings
+.orca/types/
+
+# Test & coverage
+coverage/
+.nyc_output/
+
+# Environment & local secrets
+.env
+.env.*
+!.env.example
+
+# Logs
+*.log
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+
+# Editor & OS files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
