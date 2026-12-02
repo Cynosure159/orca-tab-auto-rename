@@ -341,10 +341,28 @@
         display: flex;
         align-items: center;
         justify-content: space-between;
+        gap: 8px;
+        user-select: none;
       }
 
       details.more-settings > summary::-webkit-details-marker {
         display: none;
+      }
+
+      .summary-right {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+      }
+
+      .chevron {
+        font-size: 11px;
+        color: var(--fg-muted);
+        transition: transform 0.14s ease;
+      }
+
+      details.more-settings[open] > summary .chevron {
+        transform: rotate(90deg);
       }
 
       details.more-settings[open] > summary {
@@ -412,89 +430,99 @@
       </section>
 
       <section class="card" aria-labelledby="model-heading">
-        <div class="card-head">
-          <h2 id="model-heading" class="card-title">摘要模型与凭据</h2>
-          <span id="cred-badge" class="badge badge-neutral">—</span>
-        </div>
+        <details id="model-details" class="more-settings">
+          <summary>
+            <span id="model-heading" class="card-title">摘要模型与凭据</span>
+            <span class="summary-right">
+              <span id="cred-badge" class="badge badge-neutral">—</span>
+              <span class="chevron" aria-hidden="true">▸</span>
+            </span>
+          </summary>
 
-        <div class="field">
-          <label id="provider-label" class="field-label" for="provider-select">摘要引擎</label>
-          <select id="provider-select" class="select" disabled>
-            <option value="heuristic" id="opt-heuristic">heuristic（本地规则，无需 API）</option>
-            <option value="openai-compatible">openai-compatible</option>
-            <option value="anthropic">anthropic</option>
-            <option value="local-http">local-http</option>
-          </select>
-        </div>
+          <div class="secret-controls">
+            <div class="field">
+              <label id="provider-label" class="field-label" for="provider-select">摘要引擎</label>
+              <select id="provider-select" class="select" disabled>
+                <option value="heuristic" id="opt-heuristic">heuristic（本地规则，无需 API）</option>
+                <option value="openai-compatible">openai-compatible</option>
+                <option value="anthropic">anthropic</option>
+                <option value="local-http">local-http</option>
+              </select>
+            </div>
 
-        <div id="remote-fields" class="secret-controls">
-          <div class="field">
-            <label id="endpoint-label" class="field-label" for="endpoint-input">完整模型 API 地址</label>
-            <input
-              id="endpoint-input"
-              class="input mono"
-              type="url"
-              placeholder="https://api.openai.com/v1/chat/completions"
-              autocomplete="off"
-              spellcheck="false"
-              disabled
-            />
+            <div id="remote-fields" class="secret-controls">
+              <div class="field">
+                <label id="endpoint-label" class="field-label" for="endpoint-input">完整模型 API 地址</label>
+                <input
+                  id="endpoint-input"
+                  class="input mono"
+                  type="url"
+                  placeholder="https://api.openai.com/v1/chat/completions"
+                  autocomplete="off"
+                  spellcheck="false"
+                  disabled
+                />
+              </div>
+
+              <div class="field">
+                <label id="model-label" class="field-label" for="model-input">模型名称</label>
+                <input
+                  id="model-input"
+                  class="input mono"
+                  type="text"
+                  placeholder="gpt-4o-mini"
+                  autocomplete="off"
+                  spellcheck="false"
+                  disabled
+                />
+              </div>
+            </div>
+
+            <div class="form-actions">
+              <button id="save-model-btn" class="btn btn-primary" type="button" disabled>
+                保存模型设置
+              </button>
+            </div>
+
+            <div class="divider"></div>
+
+            <div class="field-row">
+              <span id="apikey-label" class="field-label">API 密钥</span>
+              <span id="protection-value" class="mono hint">—</span>
+            </div>
+
+            <p id="cred-hint" class="hint"></p>
+
+            <div class="secret-controls" role="group" aria-labelledby="apikey-label">
+              <label class="sr-only" for="secret-input">API Key</label>
+              <input
+                id="secret-input"
+                class="input"
+                type="password"
+                placeholder="粘贴 API Key（加密存于系统钥匙串）"
+                autocomplete="new-password"
+                spellcheck="false"
+                disabled
+              />
+              <div class="form-actions">
+                <button id="save-secret-btn" class="btn btn-primary" type="button" disabled>
+                  保存密钥
+                </button>
+                <button id="delete-secret-btn" class="btn btn-danger" type="button" disabled>
+                  移除密钥
+                </button>
+              </div>
+            </div>
           </div>
-
-          <div class="field">
-            <label id="model-label" class="field-label" for="model-input">模型名称</label>
-            <input
-              id="model-input"
-              class="input mono"
-              type="text"
-              placeholder="gpt-4o-mini"
-              autocomplete="off"
-              spellcheck="false"
-              disabled
-            />
-          </div>
-        </div>
-
-        <div class="form-actions">
-          <button id="save-model-btn" class="btn btn-primary" type="button" disabled>
-            保存模型设置
-          </button>
-        </div>
-
-        <div class="divider"></div>
-
-        <div class="field-row">
-          <span id="apikey-label" class="field-label">API 密钥</span>
-          <span id="protection-value" class="mono hint">—</span>
-        </div>
-
-        <p id="cred-hint" class="hint"></p>
-
-        <div class="secret-controls" role="group" aria-labelledby="apikey-label">
-          <label class="sr-only" for="secret-input">API Key</label>
-          <input
-            id="secret-input"
-            class="input"
-            type="password"
-            placeholder="粘贴 API Key（加密存于系统钥匙串）"
-            autocomplete="new-password"
-            spellcheck="false"
-            disabled
-          />
-          <div class="form-actions">
-            <button id="save-secret-btn" class="btn btn-primary" type="button" disabled>
-              保存密钥
-            </button>
-            <button id="delete-secret-btn" class="btn btn-danger" type="button" disabled>
-              移除密钥
-            </button>
-          </div>
-        </div>
+        </details>
       </section>
 
       <section class="card">
         <details class="more-settings">
-          <summary id="more-settings-summary">更多命名设置</summary>
+          <summary>
+            <span id="more-settings-summary">更多命名设置</span>
+            <span class="chevron" aria-hidden="true">▸</span>
+          </summary>
           <div class="secret-controls">
             <div class="field">
               <label id="language-label" class="field-label" for="language-select">标题语言</label>
@@ -585,9 +613,9 @@
             badgeLocalOnly: '仅本地',
             badgeEndpointReq: '需填写地址',
             badgeKeystoreOff: '钥匙串不可用',
-            badgeConfigured: '已配置',
-            badgeOptional: '可选',
-            badgeNotSet: '未设置',
+            badgeConfigured: '密钥已配置',
+            badgeOptional: '密钥可选',
+            badgeNotSet: '密钥未设置',
             hintUnsaved: '请先保存上方模型设置，再为新接口保存 API 密钥。',
             hintLocalOnly: 'heuristic 模式在本地运行，无需配置 API 密钥。',
             hintEndpointReq: '请先在上方填写有效的 http(s) 地址并保存。',
@@ -670,9 +698,9 @@
             badgeLocalOnly: 'Local only',
             badgeEndpointReq: 'Endpoint required',
             badgeKeystoreOff: 'Keystore unavailable',
-            badgeConfigured: 'Configured',
-            badgeOptional: 'Optional',
-            badgeNotSet: 'Not set',
+            badgeConfigured: 'Key set',
+            badgeOptional: 'Key optional',
+            badgeNotSet: 'Key not set',
             hintUnsaved: 'Save model settings first so the API key binds to the updated endpoint.',
             hintLocalOnly: 'Heuristic mode runs locally and does not require an API key.',
             hintEndpointReq: 'Enter a valid http(s) endpoint above and save first.',
