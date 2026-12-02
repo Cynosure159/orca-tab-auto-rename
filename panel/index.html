@@ -715,10 +715,13 @@
           }
         }
 
-        const rawLocale = (window.orca && window.orca.locale) || navigator.language || 'en'
-        const lang = String(rawLocale).toLowerCase().startsWith('zh') ? 'zh' : 'en'
-        const t = dict[lang]
-        document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+        function resolveLang() {
+          const rawLocale = (window.orca && window.orca.locale) || navigator.language || 'en'
+          return String(rawLocale).toLowerCase().startsWith('zh') ? 'zh' : 'en'
+        }
+
+        let lang = resolveLang()
+        let t = dict[lang]
 
         const appTitle = document.getElementById('app-title')
         const statusBadge = document.getElementById('status-badge')
@@ -775,39 +778,45 @@
         const pausedList = document.getElementById('paused-list')
         const pausedEmpty = document.getElementById('paused-empty')
 
-        // Apply static localized labels once
-        appTitle.textContent = t.appTitle
-        statusBadge.textContent = t.loading
-        refreshBtn.textContent = t.refresh
-        workspaceHeading.textContent = t.workspaceHeading
-        previewWorkspaceBtn.textContent = t.suggestWorkspace
-        workspacePreviewLabel.textContent = t.previewLabel
-        applyWorkspaceBtn.textContent = t.confirmRename
-        cancelWorkspaceBtn.textContent = t.cancel
-        workspaceHint.textContent = t.workspaceHint
-        modelHeading.textContent = t.modelHeading
-        providerLabel.textContent = t.providerLabel
-        optHeuristic.textContent = t.optHeuristic
-        endpointLabel.textContent = t.endpointLabel
-        modelLabel.textContent = t.modelLabel
-        saveModelBtn.textContent = t.saveModel
-        apiKeyLabel.textContent = t.apiKeyLabel
-        secretInput.placeholder = t.secretPlaceholder
-        saveSecretBtn.textContent = t.saveKey
-        deleteSecretBtn.textContent = t.removeKey
-        moreSettingsSummary.textContent = t.moreSettings
-        languageLabel.textContent = t.languageLabel
-        optLangAuto.textContent = t.optLangAuto
-        optLangZh.textContent = t.optLangZh
-        optLangEn.textContent = t.optLangEn
-        maxLenLabel.textContent = t.maxLenLabel
-        debounceLabel.textContent = t.debounceLabel
-        cliPathLabel.textContent = t.cliPathLabel
-        cliPathInput.placeholder = t.cliPathPlaceholder
-        savePrefsBtn.textContent = t.savePrefs
-        pausedHeading.textContent = t.pausedHeading
-        pausedHint.textContent = t.pausedHint
-        pausedEmpty.textContent = t.pausedEmpty
+        function applyLocale(force = false) {
+          const nextLang = resolveLang()
+          if (!force && nextLang === lang) return
+          lang = nextLang
+          t = dict[lang]
+          document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+          appTitle.textContent = t.appTitle
+          if (!state.loaded) statusBadge.textContent = t.loading
+          refreshBtn.textContent = t.refresh
+          workspaceHeading.textContent = t.workspaceHeading
+          previewWorkspaceBtn.textContent = t.suggestWorkspace
+          workspacePreviewLabel.textContent = t.previewLabel
+          applyWorkspaceBtn.textContent = t.confirmRename
+          cancelWorkspaceBtn.textContent = t.cancel
+          workspaceHint.textContent = t.workspaceHint
+          modelHeading.textContent = t.modelHeading
+          providerLabel.textContent = t.providerLabel
+          optHeuristic.textContent = t.optHeuristic
+          endpointLabel.textContent = t.endpointLabel
+          modelLabel.textContent = t.modelLabel
+          saveModelBtn.textContent = t.saveModel
+          apiKeyLabel.textContent = t.apiKeyLabel
+          secretInput.placeholder = t.secretPlaceholder
+          saveSecretBtn.textContent = t.saveKey
+          deleteSecretBtn.textContent = t.removeKey
+          moreSettingsSummary.textContent = t.moreSettings
+          languageLabel.textContent = t.languageLabel
+          optLangAuto.textContent = t.optLangAuto
+          optLangZh.textContent = t.optLangZh
+          optLangEn.textContent = t.optLangEn
+          maxLenLabel.textContent = t.maxLenLabel
+          debounceLabel.textContent = t.debounceLabel
+          cliPathLabel.textContent = t.cliPathLabel
+          cliPathInput.placeholder = t.cliPathPlaceholder
+          savePrefsBtn.textContent = t.savePrefs
+          pausedHeading.textContent = t.pausedHeading
+          pausedHint.textContent = t.pausedHint
+          pausedEmpty.textContent = t.pausedEmpty
+        }
 
         const placeholders = {
           'openai-compatible': {
@@ -892,6 +901,7 @@
         }
 
         function render() {
+          applyLocale(false)
           const locked = isBusy() || !state.loaded
           toggleBtn.disabled = locked
           refreshBtn.disabled = isBusy()
@@ -1342,7 +1352,13 @@
           }, t.keyRemoveFailed)
         })
 
+        applyLocale(true)
+
         if (window.orca) {
+          window.orca.on('theme', () => {
+            applyLocale(false)
+            render()
+          })
           window.orca.settings.onDidChange(() => {
             if (!mutating) void refresh(false)
           })
