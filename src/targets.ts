@@ -4,7 +4,7 @@ import { access, constants } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
-import { clean, latestVisible } from './summary.ts'
+import { clean, latestVisible, recentTurns } from './summary.ts'
 import type { Entry, Status, TabRenamer, Target, Transcript } from './types.ts'
 
 const execute = promisify(execFile)
@@ -139,12 +139,22 @@ export class CliTabRenamer implements TabRenamer {
     return { context: visible, visibleDigest, trailingTools }
   }
 
+  private async sessionPage(session: string, limit: number, signal: AbortSignal) {
+    const page = await this.cli(['agent', 'read', 'orca_session_id:' + session, '--limit', String(limit)], signal) as {
+      orcaSessionId: string; entries: Entry[]; state?: string; limited: boolean
+    }
+    return page.orcaSessionId === session ? page : undefined
+  }
+
+  async workspaceTurns(session: string, signal: AbortSignal) {
+    const page = await this.sessionPage(session, 100, signal)
+    return recentTurns(page?.entries ?? [])
+  }
+
   async readSession(session: string, signal: AbortSignal, completedOnly = false) {
     for (const limit of [20, 100]) {
-      const page = await this.cli(['agent', 'read', 'orca_session_id:' + session, '--limit', String(limit)], signal) as {
-        orcaSessionId: string; entries: Entry[]; state?: string; limited: boolean
-      }
-      if (page.orcaSessionId !== session) return
+      const page = await this.sessionPage(session, limit, signal)
+      if (!page) return
       const working = page.state === 'working'
       const visible = latestVisible(page.entries)
       if (completedOnly && working) return { working, visible, entries: page.entries }

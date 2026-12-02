@@ -1,6 +1,6 @@
 import type { Disposable, OrcaWorkerApi } from 'orca/worker'
 import { CliTabRenamer, localCli, type Cli } from './targets.ts'
-import { safeLogger, secretKey, summarize } from './summary.ts'
+import { safeLogger, secretKey, summarize, type WorkspaceInput } from './summary.ts'
 import { workspaceActions } from './workspace.ts'
 import { clock, Turns, type Clock } from './turns.ts'
 import { defaults, type Config, type Context, type Status, type TitleRecord } from './types.ts'
@@ -73,7 +73,7 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
       throw Object.assign(new Error('Credential scope changed.'), { code: 'conflict' })
     return secretKey
   }
-  const summary = (input: Context, signal: AbortSignal, localOnly?: boolean) => summarize(input, config, model, signal, localOnly)
+  const summary = (input: Context | WorkspaceInput, signal: AbortSignal, localOnly?: boolean) => summarize(input, config, model, signal, localOnly)
   const workspace = workspaceActions(orca.host, targets, summary, () => config.maxTitleLength, lifetime.signal, log)
   const turns = new Turns({
     targets, config: () => config, clock: deps.clock ?? clock, log,
