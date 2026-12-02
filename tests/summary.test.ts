@@ -51,9 +51,11 @@ function services() {
   const logs: string[] = []
   const names: string[] = []
   const calls: RequestInit[] = []
-  return { logs, names, calls, log: (code: string) => { logs.push(code) },
+  const urls: string[] = []
+  return { logs, names, calls, urls, log: (code: string) => { logs.push(code) },
     protected: async () => true, key: async (name: string): Promise<string | null> => { names.push(name); return 'secret-canary' },
-    fetch: async (_url: URL | RequestInfo, options?: RequestInit) => {
+    fetch: async (url: URL | RequestInfo, options?: RequestInit) => {
+      urls.push(String(url))
       calls.push(options!)
       return Response.json({ choices: [{ message: { content: 'Parser fix' } }], content: [{ type: 'text', text: 'Parser fix' }] })
     } }
@@ -64,6 +66,7 @@ test('providers select origin-scoped credentials, prompt roles and response form
     const endpoint = 'https://provider.test:1234/v1/model'
     assert.equal(await summarize(input, { ...defaults, provider, endpoint, model: 'example' }, svc, signal), 'Parser fix')
     assert.deepEqual(svc.names, [secretKey(provider, new URL(endpoint))])
+    assert.deepEqual(svc.urls, [endpoint])
     const call = svc.calls[0], body = JSON.parse(String(call.body))
     assert.equal(call.redirect, 'error')
     assert.equal(body.model, 'example')
@@ -73,6 +76,28 @@ test('providers select origin-scoped credentials, prompt roles and response form
       provider === 'anthropic' ? 'secret-canary' : 'Bearer secret-canary')
   }
 })
+test('providers expand v1 base URLs and preserve query parameters', async () => {
+  for (const provider of ['openai-compatible', 'local-http', 'anthropic'] as const) {
+    const path = provider === 'anthropic' ? '/v1/messages' : '/v1/chat/completions'
+    for (const base of ['/v1', '/v1/']) {
+      const svc = services()
+      const endpoint = 'https://provider.test' + base + '?version=2'
+      await summarize(input, { ...defaults, provider, endpoint }, svc, signal)
+      assert.deepEqual(svc.urls, ['https://provider.test' + path + '?version=2'])
+    }
+  }
+})
+
+test('OpenAI-compatible loopback endpoints accept requests without an API key', async () => {
+  for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+    const svc = services()
+    svc.key = async () => null
+    const endpoint = 'http://' + host + ':8080/v1'
+    assert.equal(await summarize(input, { ...defaults, provider: 'openai-compatible', endpoint }, svc, signal), 'Parser fix')
+    assert.equal(new Headers(svc.calls[0].headers).has('authorization'), false)
+  }
+})
+
 test('missing key/protection, offline, HTTP error, invalid JSON and timeout use local topic', async () => {
   const config = { ...defaults, provider: 'openai-compatible' as Provider, endpoint: 'https://provider.test' }
   const svc = services()
@@ -86,10 +111,16 @@ test('missing key/protection, offline, HTTP error, invalid JSON and timeout use 
   }
   mock.timers.enable({ apis: ['setTimeout'] })
   try {
-    const pending = summarize(input, config, { ...svc, fetch: async (_url, init) =>
-      new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(Error('timeout')))) }, signal)
+    let requestSignal: AbortSignal | undefined
+    const pending = summarize(input, config, { ...svc, fetch: async (_url, init) => {
+      requestSignal = init!.signal!
+      return new Promise<Response>((_, reject) => requestSignal!.addEventListener('abort', () => reject(Error('timeout'))))
+    } }, signal)
     await new Promise<void>(resolve => setImmediate(resolve))
-    mock.timers.tick(5000)
+    mock.timers.tick(19_999)
+    assert.equal(requestSignal?.aborted, false)
+    mock.timers.tick(1)
+    assert.equal(requestSignal?.aborted, true)
     assert.equal(await pending, 'fix parser')
   } finally { mock.timers.reset() }
   assert.deepEqual(svc.logs, Array(4).fill('provider_fallback'))

@@ -180,7 +180,7 @@ export async function summarize(input: Context[] | WorkspaceInput, config: Confi
   }
   if (config.provider === 'heuristic') return fallback()
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 5000)
+  const timeout = setTimeout(() => controller.abort(), 20_000)
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
   try {
@@ -188,10 +188,14 @@ export async function summarize(input: Context[] | WorkspaceInput, config: Confi
     if (!['http:', 'https:'].includes(endpoint.protocol) || !await services.protected()) return fallback()
     key = await services.key(secretKey(config.provider, endpoint))
     if (localOnly || (workspace && !input.sessions.length)) return fallback()
-    if (!key && config.provider !== 'local-http') return fallback()
+    const keyOptional = config.provider === 'local-http' || (config.provider === 'openai-compatible' &&
+      ['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname))
+    if (!key && !keyOptional) return fallback()
     if (signal.aborted) return
     if (controller.signal.aborted) return fallback()
     const anthropic = config.provider === 'anthropic'
+    if (endpoint.pathname === '/v1' || endpoint.pathname === '/v1/')
+      endpoint.pathname = anthropic ? '/v1/messages' : '/v1/chat/completions'
     const task = workspace
       ? 'Name the entire workspace from the recent conversations across its tabs. Sessions and turns within each session are listed newest first. Capture their shared topic and give the latest main line of work the most weight.'
       : 'Name the current tab from the full recent conversation, ordered oldest to newest. If the latest turns only confirm, ask a follow-up, or continue prior work (e.g. “确认” or “开始修复”), keep the underlying topic. If the conversation clearly switches tasks, name the newest topic.'
