@@ -74,10 +74,14 @@ test('workspace model receives scoped metadata and recent visible turns from thr
     ])
     return { orcaSessionId: id, entries }
   }
-  const worker = await mountWorker({ default: (orca: OrcaWorkerApi) => activate(orca, { cli, fetch: async (_url, init) => {
-    bodies.push(String(init?.body))
-    return Response.json({ choices: [{ message: { content: 'Importer' } }] })
-  } }), deactivate }, { host })
+  let settings!: OrcaWorkerApi['settings']
+  const worker = await mountWorker({ default: (orca: OrcaWorkerApi) => {
+    settings = orca.settings
+    return activate(orca, { cli, fetch: async (_url, init) => {
+      bodies.push(String(init?.body))
+      return Response.json({ choices: [{ message: { content: 'Importer' } }] })
+    } })
+  }, deactivate }, { host })
   try {
     await worker.request('workspace.preview')
     assert.deepEqual(requests, ['empty', 'one', 'two', 'three'])
@@ -92,19 +96,28 @@ test('workspace model receives scoped metadata and recent visible turns from thr
       assert.ok(!body.includes('Question ' + id + '0') && !body.includes('Answer ' + id + '1'))
     }
     assert.ok(!body.includes(key) && !/draft|hidden thought|tool output|Codex CLI/.test(body))
+    await settings.set('workspaceMaxSessions', 1)
+    await settings.set('workspaceMaxRequests', 2)
+    await settings.set('workspaceMaxReplies', 0)
+    await settings.set('workspaceMaxTitles', 1)
+    requests.length = 0
+    await worker.request('workspace.preview')
+    assert.deepEqual(requests, ['empty', 'one'])
+    assert.ok(bodies[1].includes('Question one3') && bodies[1].includes('Question one2'))
+    assert.ok(bodies[1].includes('Import schema') && !/Question one1|Answer |Import tests/.test(bodies[1]))
   } finally { await worker.deactivate() }
 })
 
-test('workspace redacts the complete configured key before applying the 6000 character limit', async () => {
+test('workspace redacts the complete configured key before applying the configured character limit', async () => {
   const key = 'boundary-private-passphrase'
   const bodies: string[] = []
-  const host = mockHost({ settings: { enabled: false, provider: 'local-http', endpoint: 'http://localhost/chat' },
+  const host = mockHost({ settings: { enabled: false, workspaceCharBudget: 800, provider: 'local-http', endpoint: 'http://localhost/chat' },
     secrets: { 'apiKey:local-http:http://localhost': key }, results: {
       'workspace.readContext': { workspaceId, displayName: 'Original', branch: 'HEAD', terminals: [] },
       'agents.list': { agents: [] }, 'secrets.protection': { status: 'os-keyring' }, 'statusBar.update': { ok: true }
     } })
   const cli: Cli = async args => args[1] === 'list' ? { agents: [session] } : { ...page, entries: [
-    { kind: 'message', role: 'user', text: 'x'.repeat(5980) + key + 'y'.repeat(200) }
+    { kind: 'message', role: 'user', text: 'x'.repeat(780) + key + 'y'.repeat(200) }
   ] }
   const worker = await mountWorker({ default: (orca: OrcaWorkerApi) => activate(orca, { cli, fetch: async (_url, init) => {
     const messages = JSON.parse(String(init?.body)).messages
@@ -114,7 +127,7 @@ test('workspace redacts the complete configured key before applying the 6000 cha
   try {
     await worker.request('workspace.preview')
     assert.equal(bodies.length, 1)
-    assert.equal(bodies[0].length, 6000)
+    assert.equal(bodies[0].length, 800)
     assert.ok(bodies[0].includes('[') && !bodies[0].includes('bou'))
   } finally { await worker.deactivate() }
 })

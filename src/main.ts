@@ -74,7 +74,7 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
     return secretKey
   }
   const summary = (input: Context[] | WorkspaceInput, signal: AbortSignal, localOnly?: boolean) => summarize(input, config, model, signal, localOnly)
-  const workspace = workspaceActions(orca.host, targets, summary, () => config.maxTitleLength, lifetime.signal, log)
+  const workspace = workspaceActions(orca.host, targets, summary, () => config, lifetime.signal, log)
   const turns = new Turns({
     targets, config: () => config, clock: deps.clock ?? clock, log,
     summary,
@@ -86,7 +86,7 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
           const { workspaces } = await orca.host.call('workspace.list', {}, { signal })
           const workspace = workspaces.find(w => w.id === (event.workspaceListId ?? event.workspaceId))
           if (workspace && (!workspace.hostId || workspace.hostId === 'local')) {
-            const { context } = await targets.weakRead(event.terminalId, signal)
+            const { context } = await targets.weakRead(event.terminalId, signal, config)
             if (context && !signal.aborted) candidate = await summarize(context, config, model, signal, true)
           }
         } catch { if (!signal.aborted) log('host_failed') }

@@ -156,12 +156,12 @@ export class Turns {
           await this.svc.save(target.key, { ...applied, pausedByManualEdit: true })
           return
         }
-        let page = await targets.read(target, event, signal)
+        let page = await targets.read(target, event, signal, this.svc.config())
         if (page.working && current()) {
           await clock.sleep(this.svc.config().debounceMs, signal)
           const refreshed = await targets.resolve(event, signal)
           if (!current() || !this.sameTarget(target, refreshed)) return
-          page = await targets.read(target, event, signal)
+          page = await targets.read(target, event, signal, this.svc.config())
         }
         if (!current()) return
         if (page.working || !page.context) {

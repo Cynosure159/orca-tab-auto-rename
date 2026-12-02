@@ -1,4 +1,4 @@
-import type { Config, Context, Entry, Provider } from './types.ts'
+import { setting, type Config, type Context, type Entry, type Provider } from './types.ts'
 
 const sensitive = /-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)|\bBearer\s+[^\s"'<>]+|\b(?:sk-(?:ant-)?[a-zA-Z0-9_-]{8,}|gh[pousr]_[a-zA-Z0-9_]{8,}|github_pat_[a-zA-Z0-9_]+|AKIA[A-Z0-9]{16}|AIza[A-Za-z0-9_-]{30,}|xox[baprs]-[\w-]+)|\b[\w-]*(?:PASSWORD|SECRET|TOKEN|API_KEY)[\w-]*\s*=\s*(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi
 
@@ -66,9 +66,16 @@ export function recentTurns(entries: Entry[], maxRequests: number, maxReplies: n
 
 export type WorkspaceInput = { branch: string; titles: string[]; sessions: Context[][] }
 
-function workspaceContext(input: WorkspaceInput, key: string | null) {
+function workspaceContext(input: WorkspaceInput, key: string | null, budget: number) {
   const fields: { label: string; value: string }[] = []
-  const add = (label: string, value: string) => { if (value) fields.push({ label, value }) }
+  let remaining = budget + 1 // The first field has no leading newline.
+  const add = (label: string, value: string) => {
+    const overhead = label.length + 3
+    if (value && remaining - overhead > fields.length) {
+      fields.push({ label, value })
+      remaining -= overhead
+    }
+  }
   for (const [index, turns] of input.sessions.entries()) {
     for (const turn of turns) {
       add('Session ' + (index + 1) + ' user', redact(turn.request, cleanRequest, key))
@@ -79,7 +86,6 @@ function workspaceContext(input: WorkspaceInput, key: string | null) {
   add('Branch', redact(input.branch, clean, key))
   if (!fields.length) return
   // Share the available space among clues, redistributing unused space from short fields.
-  let remaining = 6000 - fields.reduce((n, f) => n + f.label.length + 3, -1)
   for (const [i, item] of [...fields].sort((a, b) => a.value.length - b.value.length).entries()) {
     item.value = item.value.slice(0, Math.floor(remaining / (fields.length - i)))
     remaining -= item.value.length
@@ -89,13 +95,13 @@ function workspaceContext(input: WorkspaceInput, key: string | null) {
 
 const confirmation = /^(?:确认|继续|开始|开始修复|好的?|可以|同意|ok(?:ay)?|yes|continue|go ahead|proceed)[.!?。！？]*$/i
 
-function tabContext(turns: Context[], key: string | null) {
+function tabContext(turns: Context[], key: string | null, budget: number) {
   const safe = turns.flatMap(turn => context(turn.request, turn.reply, key) ?? []).reverse()
   if (!safe.length) return
   const topic = safe.find(({ request }) => /[\p{L}\p{N}]/u.test(request.replaceAll('[redacted]', '')) &&
-    !confirmation.test(request))?.request.slice(0, 5000) || safe.find(turn => turn.reply)?.reply.slice(-5000)
+    !confirmation.test(request))?.request.slice(0, budget) || safe.find(turn => turn.reply)?.reply.slice(-budget)
   const blocks: string[] = []
-  let remaining = 5000
+  let remaining = budget
   for (const [index, turn] of safe.entries()) {
     const header = index === 0 ? 'Latest turn' : 'Turn'
     const user = turn.request ? '\nUser: ' : ''
@@ -173,14 +179,15 @@ export interface ModelServices {
 export async function summarize(input: Context[] | WorkspaceInput, config: Config, services: ModelServices, signal: AbortSignal, localOnly = false) {
   let key: string | null = null
   const workspace = 'sessions' in input
-  const safeContext = () => workspace ? workspaceContext(input, key) : tabContext(input, key)
+  const safeContext = () => workspace ? workspaceContext(input, key, setting(config, 'workspaceCharBudget'))
+    : tabContext(input, key, setting(config, 'tabCharBudget'))
   const fallback = () => {
     const topic = safeContext()?.topic
     return topic && title(heuristic(topic, config) ?? '', config.maxTitleLength, key)
   }
   if (config.provider === 'heuristic') return fallback()
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 20_000)
+  const timeout = setTimeout(() => controller.abort(), setting(config, 'modelTimeoutMs'))
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
   try {

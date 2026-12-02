@@ -155,6 +155,13 @@
         gap: 8px;
       }
 
+      .sub-heading {
+        margin: 4px 0 0;
+        font-size: 11px;
+        font-weight: 600;
+        color: var(--fg-muted);
+      }
+
       .field-label {
         font-size: 12px;
         color: var(--fg-muted);
@@ -543,6 +550,54 @@
               </div>
             </div>
             <div class="field">
+              <label id="timeout-label" class="field-label" for="timeout-input">模型请求超时 (ms)</label>
+              <input id="timeout-input" class="input mono" type="number" min="2000" max="120000" disabled />
+            </div>
+
+            <div class="divider"></div>
+            <p id="tab-ctx-heading" class="sub-heading">标签页命名上下文</p>
+            <div class="field-grid">
+              <div class="field">
+                <label id="tab-req-label" class="field-label" for="tab-req-input">传入请求个数</label>
+                <input id="tab-req-input" class="input mono" type="number" min="1" max="20" disabled />
+              </div>
+              <div class="field">
+                <label id="tab-reply-label" class="field-label" for="tab-reply-input">传入答复个数</label>
+                <input id="tab-reply-input" class="input mono" type="number" min="0" max="20" disabled />
+              </div>
+            </div>
+            <div class="field">
+              <label id="tab-budget-label" class="field-label" for="tab-budget-input">标签页字符预算</label>
+              <input id="tab-budget-input" class="input mono" type="number" min="500" max="30000" disabled />
+            </div>
+
+            <div class="divider"></div>
+            <p id="ws-ctx-heading" class="sub-heading">工作区命名上下文</p>
+            <div class="field-grid">
+              <div class="field">
+                <label id="ws-sessions-label" class="field-label" for="ws-sessions-input">最多读取会话数</label>
+                <input id="ws-sessions-input" class="input mono" type="number" min="1" max="10" disabled />
+              </div>
+              <div class="field">
+                <label id="ws-titles-label" class="field-label" for="ws-titles-input">汇总 Tab 标题数</label>
+                <input id="ws-titles-input" class="input mono" type="number" min="0" max="30" disabled />
+              </div>
+              <div class="field">
+                <label id="ws-req-label" class="field-label" for="ws-req-input">每会话请求数</label>
+                <input id="ws-req-input" class="input mono" type="number" min="1" max="10" disabled />
+              </div>
+              <div class="field">
+                <label id="ws-reply-label" class="field-label" for="ws-reply-input">每会话答复数</label>
+                <input id="ws-reply-input" class="input mono" type="number" min="0" max="10" disabled />
+              </div>
+            </div>
+            <div class="field">
+              <label id="ws-budget-label" class="field-label" for="ws-budget-input">工作区字符预算</label>
+              <input id="ws-budget-input" class="input mono" type="number" min="500" max="40000" disabled />
+            </div>
+
+            <div class="divider"></div>
+            <div class="field">
               <label id="cli-path-label" class="field-label" for="cli-path-input">Orca CLI 绝对路径（可选）</label>
               <input id="cli-path-input" class="input mono" type="text" autocomplete="off" spellcheck="false" disabled />
             </div>
@@ -637,13 +692,23 @@
             optLangEn: 'English（en）',
             maxLenLabel: '最大标题长度 (8–80)',
             debounceLabel: '防抖延迟 (ms)',
+            timeoutLabel: '模型请求超时 (ms)',
+            tabCtxHeading: '标签页命名上下文',
+            tabReqLabel: '传入请求个数',
+            tabReplyLabel: '传入答复个数',
+            tabBudgetLabel: '标签页字符预算',
+            wsCtxHeading: '工作区命名上下文',
+            wsSessionsLabel: '最多读取会话数',
+            wsTitlesLabel: '汇总 Tab 标题数',
+            wsReqLabel: '每会话请求数',
+            wsReplyLabel: '每会话答复数',
+            wsBudgetLabel: '工作区字符预算',
             cliPathLabel: 'Orca CLI 绝对路径（留空自动探测）',
             cliPathPlaceholder: '留空自动探测本机 Orca CLI',
             savePrefs: '保存设置',
             prefsSaved: '命名设置已保存。',
             prefsSaveFailed: '保存命名设置失败。',
-            invalidMaxLen: '最大标题长度需在 8 到 80 之间。',
-            invalidDebounce: '防抖延迟需在 250 到 10000 毫秒之间。',
+            invalidRange: (name, min, max) => name + ' 需在 ' + min + ' 到 ' + max + ' 之间。',
             pausedHeading: '已暂停的标签页',
             pausedHint: '手动重命名过的标签页会自动暂停，可在下方按单个标签恢复。',
             pausedEmpty: '暂无暂停的标签页。',
@@ -722,13 +787,23 @@
             optLangEn: 'English (en)',
             maxLenLabel: 'Max title length (8–80)',
             debounceLabel: 'Debounce delay (ms)',
+            timeoutLabel: 'Model timeout (ms)',
+            tabCtxHeading: 'Tab summary context',
+            tabReqLabel: 'Max requests',
+            tabReplyLabel: 'Max replies',
+            tabBudgetLabel: 'Tab char budget',
+            wsCtxHeading: 'Workspace summary context',
+            wsSessionsLabel: 'Max sessions',
+            wsTitlesLabel: 'Max tab titles',
+            wsReqLabel: 'Requests / session',
+            wsReplyLabel: 'Replies / session',
+            wsBudgetLabel: 'Workspace char budget',
             cliPathLabel: 'Orca CLI absolute path (optional)',
             cliPathPlaceholder: 'Leave blank to auto-detect',
             savePrefs: 'Save settings',
             prefsSaved: 'Settings saved.',
             prefsSaveFailed: 'Failed to save settings.',
-            invalidMaxLen: 'Max title length must be between 8 and 80.',
-            invalidDebounce: 'Debounce delay must be between 250 and 10000 ms.',
+            invalidRange: (name, min, max) => name + ' must be between ' + min + ' and ' + max + '.',
             pausedHeading: 'Paused Tabs',
             pausedHint: 'Tabs you rename manually are paused automatically. Resume individual tabs below.',
             pausedEmpty: 'No paused tabs.',
@@ -796,9 +871,43 @@
         const maxLenInput = document.getElementById('max-len-input')
         const debounceLabel = document.getElementById('debounce-label')
         const debounceInput = document.getElementById('debounce-input')
+        const timeoutLabel = document.getElementById('timeout-label')
+        const timeoutInput = document.getElementById('timeout-input')
+        const tabCtxHeading = document.getElementById('tab-ctx-heading')
+        const tabReqLabel = document.getElementById('tab-req-label')
+        const tabReqInput = document.getElementById('tab-req-input')
+        const tabReplyLabel = document.getElementById('tab-reply-label')
+        const tabReplyInput = document.getElementById('tab-reply-input')
+        const tabBudgetLabel = document.getElementById('tab-budget-label')
+        const tabBudgetInput = document.getElementById('tab-budget-input')
+        const wsCtxHeading = document.getElementById('ws-ctx-heading')
+        const wsSessionsLabel = document.getElementById('ws-sessions-label')
+        const wsSessionsInput = document.getElementById('ws-sessions-input')
+        const wsTitlesLabel = document.getElementById('ws-titles-label')
+        const wsTitlesInput = document.getElementById('ws-titles-input')
+        const wsReqLabel = document.getElementById('ws-req-label')
+        const wsReqInput = document.getElementById('ws-req-input')
+        const wsReplyLabel = document.getElementById('ws-reply-label')
+        const wsReplyInput = document.getElementById('ws-reply-input')
+        const wsBudgetLabel = document.getElementById('ws-budget-label')
+        const wsBudgetInput = document.getElementById('ws-budget-input')
         const cliPathLabel = document.getElementById('cli-path-label')
         const cliPathInput = document.getElementById('cli-path-input')
         const savePrefsBtn = document.getElementById('save-prefs-btn')
+
+        const numericPrefs = [
+          { key: 'maxTitleLength', input: maxLenInput, labelKey: 'maxLenLabel', min: 8, max: 80, fallback: 32 },
+          { key: 'debounceMs', input: debounceInput, labelKey: 'debounceLabel', min: 250, max: 10000, fallback: 1200 },
+          { key: 'modelTimeoutMs', input: timeoutInput, labelKey: 'timeoutLabel', min: 2000, max: 120000, fallback: 20000 },
+          { key: 'tabMaxRequests', input: tabReqInput, labelKey: 'tabReqLabel', min: 1, max: 20, fallback: 6 },
+          { key: 'tabMaxReplies', input: tabReplyInput, labelKey: 'tabReplyLabel', min: 0, max: 20, fallback: 4 },
+          { key: 'tabCharBudget', input: tabBudgetInput, labelKey: 'tabBudgetLabel', min: 500, max: 30000, fallback: 5000 },
+          { key: 'workspaceMaxSessions', input: wsSessionsInput, labelKey: 'wsSessionsLabel', min: 1, max: 10, fallback: 3 },
+          { key: 'workspaceMaxRequests', input: wsReqInput, labelKey: 'wsReqLabel', min: 1, max: 10, fallback: 3 },
+          { key: 'workspaceMaxReplies', input: wsReplyInput, labelKey: 'wsReplyLabel', min: 0, max: 10, fallback: 2 },
+          { key: 'workspaceMaxTitles', input: wsTitlesInput, labelKey: 'wsTitlesLabel', min: 0, max: 30, fallback: 8 },
+          { key: 'workspaceCharBudget', input: wsBudgetInput, labelKey: 'wsBudgetLabel', min: 500, max: 40000, fallback: 6000 }
+        ]
 
         const pausedHeading = document.getElementById('paused-heading')
         const pausedHint = document.getElementById('paused-hint')
@@ -838,6 +947,17 @@
           optLangEn.textContent = t.optLangEn
           maxLenLabel.textContent = t.maxLenLabel
           debounceLabel.textContent = t.debounceLabel
+          timeoutLabel.textContent = t.timeoutLabel
+          tabCtxHeading.textContent = t.tabCtxHeading
+          tabReqLabel.textContent = t.tabReqLabel
+          tabReplyLabel.textContent = t.tabReplyLabel
+          tabBudgetLabel.textContent = t.tabBudgetLabel
+          wsCtxHeading.textContent = t.wsCtxHeading
+          wsSessionsLabel.textContent = t.wsSessionsLabel
+          wsTitlesLabel.textContent = t.wsTitlesLabel
+          wsReqLabel.textContent = t.wsReqLabel
+          wsReplyLabel.textContent = t.wsReplyLabel
+          wsBudgetLabel.textContent = t.wsBudgetLabel
           cliPathLabel.textContent = t.cliPathLabel
           cliPathInput.placeholder = t.cliPathPlaceholder
           savePrefsBtn.textContent = t.savePrefs
@@ -870,6 +990,15 @@
           language: 'auto',
           maxTitleLength: 32,
           debounceMs: 1200,
+          modelTimeoutMs: 20000,
+          tabMaxRequests: 6,
+          tabMaxReplies: 4,
+          tabCharBudget: 5000,
+          workspaceMaxSessions: 3,
+          workspaceMaxRequests: 3,
+          workspaceMaxReplies: 2,
+          workspaceMaxTitles: 8,
+          workspaceCharBudget: 6000,
           cliPath: '',
           workspace: null,
           secretStatus: null,
@@ -884,6 +1013,15 @@
           language: 'auto',
           maxTitleLength: '32',
           debounceMs: '1200',
+          modelTimeoutMs: '20000',
+          tabMaxRequests: '6',
+          tabMaxReplies: '4',
+          tabCharBudget: '5000',
+          workspaceMaxSessions: '3',
+          workspaceMaxRequests: '3',
+          workspaceMaxReplies: '2',
+          workspaceMaxTitles: '8',
+          workspaceCharBudget: '6000',
           cliPath: ''
         }
         let workspacePreview = null // { workspaceId, suggestedName }
@@ -920,12 +1058,8 @@
         }
 
         function hasPrefsChanges() {
-          return (
-            prefsDraft.language !== state.language ||
-            String(prefsDraft.maxTitleLength).trim() !== String(state.maxTitleLength) ||
-            String(prefsDraft.debounceMs).trim() !== String(state.debounceMs) ||
-            prefsDraft.cliPath.trim() !== state.cliPath
-          )
+          if (prefsDraft.language !== state.language || prefsDraft.cliPath.trim() !== state.cliPath) return true
+          return numericPrefs.some(p => String(prefsDraft[p.key]).trim() !== String(state[p.key]))
         }
 
         function render() {
@@ -935,8 +1069,7 @@
           refreshBtn.disabled = isBusy()
           providerSelect.disabled = locked
           languageSelect.disabled = locked
-          maxLenInput.disabled = locked
-          debounceInput.disabled = locked
+          for (const pref of numericPrefs) pref.input.disabled = locked
           cliPathInput.disabled = locked
 
           if (!state.loaded) return
@@ -1073,13 +1206,13 @@
           if (force || !prefsDirty) {
             prefsDraft = {
               language: state.language,
-              maxTitleLength: String(state.maxTitleLength),
-              debounceMs: String(state.debounceMs),
               cliPath: state.cliPath
             }
+            for (const pref of numericPrefs) {
+              prefsDraft[pref.key] = String(state[pref.key])
+              pref.input.value = prefsDraft[pref.key]
+            }
             languageSelect.value = prefsDraft.language
-            maxLenInput.value = prefsDraft.maxTitleLength
-            debounceInput.value = prefsDraft.debounceMs
             cliPathInput.value = prefsDraft.cliPath
             prefsDirty = false
           }
@@ -1111,20 +1244,22 @@
               workspacePreview = null
               workspacePreviewInput.value = ''
             }
-            state = {
+            const nextState = {
               loaded: true,
               enabled: settings.enabled !== false,
               provider: typeof settings.provider === 'string' ? settings.provider : 'heuristic',
               endpoint: typeof settings.endpoint === 'string' ? settings.endpoint : '',
               model: typeof settings.model === 'string' ? settings.model : '',
               language: typeof settings.language === 'string' ? settings.language : 'auto',
-              maxTitleLength: typeof settings.maxTitleLength === 'number' ? settings.maxTitleLength : 32,
-              debounceMs: typeof settings.debounceMs === 'number' ? settings.debounceMs : 1200,
               cliPath: typeof settings.cliPath === 'string' ? settings.cliPath : '',
               workspace: nextWorkspace,
               secretStatus,
               paused: Array.isArray(paused) ? paused : []
             }
+            for (const pref of numericPrefs) {
+              nextState[pref.key] = typeof settings[pref.key] === 'number' ? settings[pref.key] : pref.fallback
+            }
+            state = nextState
             syncDraftsFromState(forceSyncDraft)
           } catch {
             if (gen !== refreshGen) return
@@ -1248,23 +1383,26 @@
 
         function handleSavePrefs() {
           if (!window.orca || isBusy() || !state.loaded || !hasPrefsChanges()) return
-          const maxLen = Number.parseInt(String(prefsDraft.maxTitleLength), 10)
-          const debounce = Number.parseInt(String(prefsDraft.debounceMs), 10)
-          if (!Number.isInteger(maxLen) || maxLen < 8 || maxLen > 80) {
-            showFeedback(t.invalidMaxLen, 'error')
-            return
-          }
-          if (!Number.isInteger(debounce) || debounce < 250 || debounce > 10000) {
-            showFeedback(t.invalidDebounce, 'error')
-            return
+          const parsedNumbers = {}
+          for (const pref of numericPrefs) {
+            const raw = String(prefsDraft[pref.key]).trim()
+            const num = Number.parseInt(raw, 10)
+            if (!/^-?\d+$/.test(raw) || !Number.isInteger(num) || num < pref.min || num > pref.max) {
+              showFeedback(t.invalidRange(t[pref.labelKey], pref.min, pref.max), 'error')
+              return
+            }
+            parsedNumbers[pref.key] = num
           }
           const nextLang = prefsDraft.language
           const nextCliPath = prefsDraft.cliPath.trim()
           void runMutation(
             async () => {
               if (nextLang !== state.language) await window.orca.settings.set('language', nextLang)
-              if (maxLen !== state.maxTitleLength) await window.orca.settings.set('maxTitleLength', maxLen)
-              if (debounce !== state.debounceMs) await window.orca.settings.set('debounceMs', debounce)
+              for (const pref of numericPrefs) {
+                if (parsedNumbers[pref.key] !== state[pref.key]) {
+                  await window.orca.settings.set(pref.key, parsedNumbers[pref.key])
+                }
+              }
               if (nextCliPath !== state.cliPath) await window.orca.settings.set('cliPath', nextCliPath)
               showFeedback(t.prefsSaved, 'success')
             },
@@ -1334,16 +1472,13 @@
           prefsDirty = hasPrefsChanges()
           render()
         })
-        maxLenInput.addEventListener('input', () => {
-          prefsDraft.maxTitleLength = maxLenInput.value
-          prefsDirty = hasPrefsChanges()
-          render()
-        })
-        debounceInput.addEventListener('input', () => {
-          prefsDraft.debounceMs = debounceInput.value
-          prefsDirty = hasPrefsChanges()
-          render()
-        })
+        for (const pref of numericPrefs) {
+          pref.input.addEventListener('input', () => {
+            prefsDraft[pref.key] = pref.input.value
+            prefsDirty = hasPrefsChanges()
+            render()
+          })
+        }
         cliPathInput.addEventListener('input', () => {
           prefsDraft.cliPath = cliPathInput.value
           prefsDirty = hasPrefsChanges()

@@ -1,7 +1,7 @@
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { CliTabRenamer } from './targets.ts'
 import { clean, title, type WorkspaceInput, type Log } from './summary.ts'
-import type { Context } from './types.ts'
+import { setting, type Config, type Context } from './types.ts'
 
 type RenameResult = { renamed: boolean; name?: string; unchanged?: boolean; reason?: string }
 type PreviewResult =
@@ -10,7 +10,7 @@ type PreviewResult =
 type Summary = (input: WorkspaceInput, signal: AbortSignal) => Promise<string | undefined>
 
 export function workspaceActions(host: OrcaWorkerApi['host'], targets: CliTabRenamer,
-  summary: Summary, maxTitleLength: () => number, signal: AbortSignal, log: Log) {
+  summary: Summary, getConfig: () => Config, signal: AbortSignal, log: Log) {
   const busy = new Set<string>()
   const read = () => host.call('workspace.readContext', {}, { signal })
 
@@ -35,9 +35,13 @@ export function workspaceActions(host: OrcaWorkerApi['host'], targets: CliTabRen
         .catch(() => { log('host_failed'); return { agents: [] } })
       const sessions = await targets.workspaceAgents(workspaceId, signal)
         .catch(() => { log('target_unavailable'); return [] })
+      const config = getConfig()
+      const maxTitles = setting(config, 'workspaceMaxTitles')
+      const maxSessions = setting(config, 'workspaceMaxSessions')
       const topics = new Map<string, string>()
       const agentNames = new Set(agents.map(row => row.agent?.toLowerCase()))
       for (const row of [...sessions, ...agents, ...terminals]) {
+        if (topics.size >= maxTitles) break
         if (!row.title) continue
         const title = clean(row.title).replace(/\s+/g, ' ').trim()
         const label = title.toLowerCase().replace(/^(?:new|untitled)\s+/, '')
@@ -45,15 +49,14 @@ export function workspaceActions(host: OrcaWorkerApi['host'], targets: CliTabRen
         if (/[\p{L}\p{N}]/u.test(title) && !agentNames.has(label) &&
           !/^(?:|tab|chat|terminal|session|agent|untitled|codex|claude(?: code)?|gemini|antigravity|bash|zsh|fish|shell|(?:新建|新)?(?:终端|标签页|对话|会话|聊天)|未命名)$/.test(label))
           topics.set(title, row.title)
-        if (topics.size === 8) break
       }
       const branch = current.branch.trim()
       const conversations: Context[][] = []
       const ids = new Set(sessions.map(session => session.orcaSessionId))
       for (const id of ids) {
-        if (signal.aborted || conversations.length === 3) break
+        if (signal.aborted || conversations.length >= maxSessions) break
         if (!id) continue
-        const turns = await targets.workspaceTurns(id, signal)
+        const turns = await targets.workspaceTurns(id, signal, config)
           .catch(() => { log('target_unavailable'); return [] })
         if (turns.length) conversations.push(turns)
       }
@@ -78,7 +81,7 @@ export function workspaceActions(host: OrcaWorkerApi['host'], targets: CliTabRen
       !('name' in input) || typeof input.name !== 'string')
       throw Object.assign(new Error('Invalid workspace rename request.'), { code: 'invalid_params' })
     const { workspaceId } = input
-    const name = title(input.name, maxTitleLength())
+    const name = title(input.name, getConfig().maxTitleLength)
     if (!name) return { renamed: false, reason: 'empty_title' }
     if (busy.has(workspaceId)) return { renamed: false, reason: 'Workspace rename in progress.' }
     busy.add(workspaceId)

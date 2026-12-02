@@ -112,12 +112,12 @@ test('missing key/protection, offline, HTTP error, invalid JSON and timeout use 
   mock.timers.enable({ apis: ['setTimeout'] })
   try {
     let requestSignal: AbortSignal | undefined
-    const pending = summarize(input, config, { ...svc, fetch: async (_url, init) => {
+    const pending = summarize(input, { ...config, modelTimeoutMs: 3456 }, { ...svc, fetch: async (_url, init) => {
       requestSignal = init!.signal!
       return new Promise<Response>((_, reject) => requestSignal!.addEventListener('abort', () => reject(Error('timeout'))))
     } }, signal)
     await new Promise<void>(resolve => setImmediate(resolve))
-    mock.timers.tick(19_999)
+    mock.timers.tick(3455)
     assert.equal(requestSignal?.aborted, false)
     mock.timers.tick(1)
     assert.equal(requestSignal?.aborted, true)
@@ -224,4 +224,26 @@ test('older turns give up space to complete newer turns after credential redacti
     {...defaults, provider: 'openai-compatible', endpoint: 'https://provider.test'}, svc, signal)
   const content = JSON.parse(String(svc.calls[0].body)).messages.at(-1).content
   assert.equal(content, prefix + padding + '[red\n' + newest)
+})
+
+test('tab settings limit recent requests, replies, terminal prompts and model context length', async () => {
+  const config = { ...defaults, provider: 'local-http' as const, endpoint: 'http://localhost/chat',
+    tabMaxRequests: 2, tabMaxReplies: 1, tabCharBudget: 700 }
+  const entries = [1, 2, 3].flatMap(i => [
+    { kind: 'message', role: 'user', text: 'Question ' + i + 'x'.repeat(800) },
+    { kind: 'message', role: 'assistant', text: 'Answer ' + i }
+  ])
+  const cli = new CliTabRenamer(async () => ({ orcaSessionId: 's', entries }),
+    async () => ['User: first', 'User: second', 'User: third'])
+  const target = { kind: 'chat' as const, key: 'chat:s', session: 's', destination: 'tab', title: '' }
+  const page = await cli.read(target, event('done', 1), signal, config)
+  assert.deepEqual(page.context, [
+    { request: entries[2].text, reply: '' }, { request: entries[4].text, reply: 'Answer 3' }
+  ])
+  const svc = services()
+  await summarize(page.context!, config, svc, signal)
+  const content = JSON.parse(String(svc.calls[0].body)).messages.at(-1).content
+  assert.equal(content.length, 700)
+  assert.ok(content.startsWith('Latest turn\nUser: Question 3') && content.endsWith('Assistant: Answer 3'))
+  assert.deepEqual((await cli.weakRead('t', signal, config)).context?.map(turn => turn.request), ['second', 'third'])
 })

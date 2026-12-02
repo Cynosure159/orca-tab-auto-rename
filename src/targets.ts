@@ -5,6 +5,7 @@ import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
 import { clean, latestVisible, recentTurns } from './summary.ts'
+import { defaults, setting, type Config } from './types.ts'
 import type { Entry, Status, TabRenamer, Target, Transcript } from './types.ts'
 
 const execute = promisify(execFile)
@@ -106,21 +107,21 @@ export class CliTabRenamer implements TabRenamer {
       session, destination: tab.panes.handle!, title: tab.title ?? '' }
   }
 
-  async weakRead(id: string, signal: AbortSignal): Promise<Transcript> {
+  async weakRead(id: string, signal: AbortSignal, config = defaults): Promise<Transcript> {
     const lines = (await this.terminalLines(id, signal)).join('\n')
     const cleaned = clean(lines)
     const prompts = [...cleaned.matchAll(/^(?:[❯›>]\s+|(?:User|用户):\s*)(.+)$/gmi)]
-    const context = prompts.slice(-6).map(match => ({ request: match[1], reply: '' }))
+    const context = prompts.slice(-setting(config, 'tabMaxRequests')).map(match => ({ request: match[1], reply: '' }))
     return { localOnly: true, context: context.length ? context : undefined }
   }
 
-  async read(target: Target, event: Status, signal: AbortSignal): Promise<Transcript> {
+  async read(target: Target, event: Status, signal: AbortSignal, config: Config = defaults): Promise<Transcript> {
     let transcript
     try {
       transcript = await this.sessionPage(target.session, 100, signal)
     } catch (error) {
       if (signal.aborted || target.kind !== 'terminal') throw error
-      return this.weakRead(event.terminalId || target.destination, signal)
+      return this.weakRead(event.terminalId || target.destination, signal, config)
     }
     if (!transcript) return {}
     if (transcript.state === 'working') return { working: true }
@@ -138,7 +139,7 @@ export class CliTabRenamer implements TabRenamer {
         break
       }
     }
-    return { context: recentTurns(entries, 6, 4).reverse(), visibleDigest, trailingTools }
+    return { context: recentTurns(entries, setting(config, 'tabMaxRequests'), setting(config, 'tabMaxReplies')).reverse(), visibleDigest, trailingTools }
   }
 
   private async sessionPage(session: string, limit: number, signal: AbortSignal) {
@@ -148,9 +149,9 @@ export class CliTabRenamer implements TabRenamer {
     return page.orcaSessionId === session ? page : undefined
   }
 
-  async workspaceTurns(session: string, signal: AbortSignal) {
+  async workspaceTurns(session: string, signal: AbortSignal, config: Config) {
     const page = await this.sessionPage(session, 100, signal)
-    return recentTurns(page?.entries ?? [], 3, 2)
+    return recentTurns(page?.entries ?? [], setting(config, 'workspaceMaxRequests'), setting(config, 'workspaceMaxReplies'))
   }
 
   async rename(target: Target, title: string, signal: AbortSignal) {

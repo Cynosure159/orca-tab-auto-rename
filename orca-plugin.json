@@ -115,6 +115,78 @@
         "title": "Orca CLI 绝对路径",
         "type": "string",
         "default": ""
+      },
+      {
+        "key": "modelTimeoutMs",
+        "title": "模型请求超时（毫秒）",
+        "type": "integer",
+        "default": 20000,
+        "minimum": 2000,
+        "maximum": 120000
+      },
+      {
+        "key": "tabMaxRequests",
+        "title": "标签页传入请求个数",
+        "type": "integer",
+        "default": 6,
+        "minimum": 1,
+        "maximum": 20
+      },
+      {
+        "key": "tabMaxReplies",
+        "title": "标签页传入答复个数",
+        "type": "integer",
+        "default": 4,
+        "minimum": 0,
+        "maximum": 20
+      },
+      {
+        "key": "tabCharBudget",
+        "title": "标签页字符预算",
+        "type": "integer",
+        "default": 5000,
+        "minimum": 500,
+        "maximum": 30000
+      },
+      {
+        "key": "workspaceMaxSessions",
+        "title": "工作区最多读取会话数",
+        "type": "integer",
+        "default": 3,
+        "minimum": 1,
+        "maximum": 10
+      },
+      {
+        "key": "workspaceMaxRequests",
+        "title": "工作区每会话请求个数",
+        "type": "integer",
+        "default": 3,
+        "minimum": 1,
+        "maximum": 10
+      },
+      {
+        "key": "workspaceMaxReplies",
+        "title": "工作区每会话答复个数",
+        "type": "integer",
+        "default": 2,
+        "minimum": 0,
+        "maximum": 10
+      },
+      {
+        "key": "workspaceMaxTitles",
+        "title": "工作区最多汇总标题数",
+        "type": "integer",
+        "default": 8,
+        "minimum": 0,
+        "maximum": 30
+      },
+      {
+        "key": "workspaceCharBudget",
+        "title": "工作区字符预算",
+        "type": "integer",
+        "default": 6000,
+        "minimum": 500,
+        "maximum": 40000
       }
     ],
     "commands": [
