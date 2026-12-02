@@ -26,7 +26,8 @@ type Services = {
 }
 type Pane = {
   event: Status; active: boolean; turnSeq: number; request?: AbortController
-  providerSession?: string; targetKey?: string; visibleDigest?: string
+  // undefined uses the saved title record; null rebuilds after a skipped turn.
+  providerSession?: string; targetKey?: string; visibleDigest?: string | null
 }
 type Baseline = { terminalId: string | null; sessionId?: string | null; stateStartedAt: number }
 export class Turns {
@@ -68,11 +69,13 @@ export class Turns {
       pane.active = false
       pane.turnSeq++
       pane.visibleDigest = undefined
+      pane.targetKey = undefined
     }
     pane.providerSession = event.sessionId ?? pane.providerSession
     pane.event = event
     if (state === 'working') {
       if (!pane.active) {
+        if (pane.request) pane.visibleDigest = null
         pane.request?.abort()
         pane.turnSeq++
         pane.active = true
@@ -80,16 +83,20 @@ export class Turns {
       return
     }
     if (state !== 'done') return
-    if (event.mainAgent?.outcome && event.mainAgent.outcome !== 'success') {
-      pane.request?.abort()
-      pane.active = false
-      return
-    }
-    if (!pane.active) return
+    const failed = event.mainAgent?.outcome && event.mainAgent.outcome !== 'success'
+    if (!pane.active && !failed) return
     pane.active = false
     const controller = new AbortController()
-    pane.request = controller
-    const run = this.finish(pane, event, pane.turnSeq, controller.signal).catch(() => {
+    let task: Promise<void>
+    if (failed) {
+      pane.request?.abort()
+      pane.visibleDigest = null
+      task = this.invalidate(pane, event, controller.signal)
+    } else {
+      pane.request = controller
+      task = this.finish(pane, event, pane.turnSeq, controller.signal)
+    }
+    const run = task.catch(() => {
       if (!controller.signal.aborted) this.svc.log('turn_failed')
     })
     this.pending.add(run)
@@ -97,6 +104,27 @@ export class Turns {
       this.pending.delete(run)
       if (pane.request === controller) pane.request = undefined
     })
+  }
+
+  private async invalidate(pane: Pane, event: Status, signal: AbortSignal) {
+    const key = pane.targetKey ?? (await this.svc.targets.resolve(event, signal))?.key
+    if (!key) return
+    const owner = this.owners.get(key)
+    if (owner && owner !== pane && owner.event.receivedAt > event.receivedAt) return
+    await this.withLock(key, async () => {
+      const record = await this.svc.record(key)
+      if (record?.visibleDigest) {
+        const { visibleDigest, ...titleRecord } = record
+        await this.svc.save(key, titleRecord)
+      }
+    })
+  }
+
+  private async withLock(key: string, action: (queued: boolean) => Promise<void>) {
+    const previous = this.locks.get(key)
+    const write = (previous ?? Promise.resolve()).catch(() => {}).then(() => action(!!previous))
+    this.locks.set(key, write)
+    try { await write } finally { if (this.locks.get(key) === write) this.locks.delete(key) }
   }
 
   private async finish(pane: Pane, event: Status, seq: number, signal: AbortSignal) {
@@ -118,12 +146,11 @@ export class Turns {
       }
       this.owners.set(target.key, pane)
       pane.targetKey = target.key
-      const previous = this.locks.get(target.key)
-      const write = (previous ?? Promise.resolve()).catch(() => {}).then(async () => {
+      await this.withLock(target.key, async queued => {
         if (!current()) return
         const applied = await this.svc.record(target.key)
         if (applied?.pausedByManualEdit || !current()) return
-        const initial = previous ? await targets.resolve(event, signal) : target
+        const initial = queued ? await targets.resolve(event, signal) : target
         if (!this.sameTarget(target, initial) || !current()) return
         if (applied && applied.lastAppliedTitle !== initial.title) {
           await this.svc.save(target.key, { ...applied, pausedByManualEdit: true })
@@ -136,12 +163,17 @@ export class Turns {
           if (!current() || !this.sameTarget(target, refreshed)) return
           page = await targets.read(target, event, signal)
         }
-        if (page.working || !page.context || !current()) return
-        if (page.trailingTools && !applied?.visibleDigest && !pane.visibleDigest) {
+        if (!current()) return
+        if (page.working || !page.context) {
+          pane.visibleDigest = null
+          return
+        }
+        const baseline = pane.visibleDigest === undefined ? applied?.visibleDigest : pane.visibleDigest
+        if (page.trailingTools && !baseline) {
           pane.visibleDigest = page.visibleDigest
           return
         }
-        if (page.visibleDigest && (applied?.visibleDigest === page.visibleDigest || pane.visibleDigest === page.visibleDigest)) return
+        if (page.visibleDigest && page.visibleDigest === baseline) return
         candidate = await this.svc.summary(page.context, signal, page.localOnly)
         if (!current()) return
         if (!candidate) {
@@ -170,9 +202,8 @@ export class Turns {
         }
         await this.svc.save(target.key, { lastAppliedTitle: title, pausedByManualEdit: false,
           ...(page.visibleDigest ? { visibleDigest: page.visibleDigest } : {}) })
+        if (current()) pane.visibleDigest = undefined
       })
-      this.locks.set(target.key, write)
-      try { await write } finally { if (this.locks.get(target.key) === write) this.locks.delete(target.key) }
     } catch (error) {
       if (current() && error instanceof CliUnavailable) {
         this.svc.log('target_unavailable')
@@ -204,7 +235,8 @@ export class Turns {
       const event = pane.event
       if (event.terminalId || (event.workspaceId !== workspace && event.workspaceListId !== workspace)) continue
       const writtenAt = pane.targetKey ? this.lastWrite.get(pane.targetKey) : undefined
-      if (!pane.active && !pane.request && (writtenAt === undefined || this.svc.clock.now() >= writtenAt + 2000)) {
+      if (!pane.active && !pane.request && pane.visibleDigest === undefined &&
+        (writtenAt === undefined || this.svc.clock.now() >= writtenAt + 2000)) {
         this.discard(pane)
       } else watched.push({ pane, event })
     }

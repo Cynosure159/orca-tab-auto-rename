@@ -47,6 +47,59 @@ test('failed, cancelled, interrupted, superseded and unconfirmed turns do not wr
     assert.deepEqual(writes, [])
   }
 })
+test('tool activity following a failed request keeps the previous title until a new exchange', async () => {
+  for (const outcome of ['failure', 'cancellation', 'superseded', 'interruption', 'unconfirmed'] as const) {
+    const { turns, clock, writes, targets, records } = setup()
+    let page: Transcript = {context: {request: 'First topic', reply: 'Done'}, visibleDigest: 'A'}
+    targets.read = async () => page
+    const complete = async (n: number) => {
+      turns.observe(event('working', n))
+      turns.observe(event('done', n + 1))
+      await clock.advance(2200)
+    }
+    await complete(1)
+    assert.equal(records.get('stable')?.visibleDigest, 'A')
+    page = {context: {request: 'Failed request', reply: ''}, visibleDigest: 'B'}
+    turns.observe(event('working', 3))
+    turns.observe(event('done', 4, {mainAgent: {state: 'done', stateStartedAt: 4, outcome}}))
+    await turns.reconcileChats('folder:test', async () => new Set([event('done', 4).paneKey]))
+    page.trailingTools = true
+    await complete(5)
+    assert.deepEqual(writes, ['First topic'])
+    page = {context: {request: 'New topic', reply: 'Done'}, visibleDigest: 'D'}
+    await complete(7)
+    assert.deepEqual(writes, ['First topic', 'New topic'])
+  }
+})
+
+test('failed turn invalidates the persisted baseline across reload and retains manual protection', async () => {
+  for (const pausedByManualEdit of [false, true]) {
+    const { turns, services, clock, writes, records, targets, target } = setup()
+    let page: Transcript = {context: {request: 'A', reply: 'Done'}, visibleDigest: 'A'}
+    targets.read = async () => page
+    turns.observe(event('working', 1))
+    turns.observe(event('done', 2))
+    await clock.advance(2200)
+    if (pausedByManualEdit) {
+      target.title = 'Personal'
+      records.set('stable', {...records.get('stable')!, pausedByManualEdit})
+    }
+    page = {context: {request: 'B', reply: ''}, visibleDigest: 'B'}
+    turns.observe(event('working', 3))
+    turns.observe(event('done', 4, {mainAgent: {state: 'done', stateStartedAt: 4, outcome: 'failure'}}))
+    turns.reset()
+    await turns.settled()
+    assert.deepEqual(records.get('stable'), {lastAppliedTitle: 'A', pausedByManualEdit})
+    const reloaded = new Turns(services)
+    page.trailingTools = true
+    reloaded.observe(event('working', 5))
+    reloaded.observe(event('done', 6))
+    await clock.advance(2200)
+    assert.deepEqual(writes, ['A'])
+    assert.equal(target.title, pausedByManualEdit ? 'Personal' : 'A')
+  }
+})
+
 test('first completion overwrites, later manual edit pauses and paused records survive another turn', async () => {
   const { turns, clock, writes, target, records, page } = setup()
   const run = async (n: number) => {

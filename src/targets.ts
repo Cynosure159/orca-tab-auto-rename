@@ -4,7 +4,7 @@ import { access, constants } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { promisify } from 'node:util'
-import { context, latestVisible } from './summary.ts'
+import { clean, latestVisible } from './summary.ts'
 import type { Entry, Status, TabRenamer, Target, Transcript } from './types.ts'
 
 const execute = promisify(execFile)
@@ -102,10 +102,10 @@ export class CliTabRenamer implements TabRenamer {
 
   async weakRead(id: string, signal: AbortSignal): Promise<Transcript> {
     const lines = (await this.terminalLines(id, signal)).join('\n')
-    const cleaned = context('', lines)?.reply ?? ''
+    const cleaned = clean(lines)
     const prompts = [...cleaned.matchAll(/^(?:[❯›>]\s+|(?:User|用户):\s*)(.+)$/gmi)]
     const latest = prompts.at(-1)
-    return { localOnly: true, context: latest ? context(latest[1], '') : undefined }
+    return { localOnly: true, context: latest ? { request: latest[1], reply: '' } : undefined }
   }
 
   async read(target: Target, event: Status, signal: AbortSignal): Promise<Transcript> {
@@ -122,9 +122,8 @@ export class CliTabRenamer implements TabRenamer {
       if (page.orcaSessionId !== target.session) return {}
       if (page.state === 'working') return { working: true }
       const visible = latestVisible(page.entries)
-      const content = context(visible.request, visible.reply)
-      if (limit === 20 && page.limited && !content?.request) continue
-      if (!content) return {}
+      if (limit === 20 && page.limited && !visible.request) continue
+      if (!visible.request && !visible.reply) return {}
       if (page.limited && !visible.request) return {}
       const visibleDigest = createHash('sha256').update(JSON.stringify(visible)).digest('hex')
       // Orca 1.4.284 supplies ordered entries without turn IDs or message timestamps.
@@ -137,7 +136,7 @@ export class CliTabRenamer implements TabRenamer {
           break
         }
       }
-      return { context: content, visibleDigest, trailingTools }
+      return { context: visible, visibleDigest, trailingTools }
     }
     return {}
   }

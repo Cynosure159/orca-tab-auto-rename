@@ -1,9 +1,31 @@
 import { assert, test } from 'orca/testing'
 import { mock } from 'node:test'
 import { context, extract, secretKey, summarize, title } from '../src/summary.ts'
+import { CliTabRenamer } from '../src/targets.ts'
+import { event } from './helpers.ts'
 import { defaults, type Provider } from '../src/types.ts'
 
 const signal = new AbortController().signal
+test('Orca mail uses its subject or body and omits delivery metadata', async () => {
+  const footer = ['[Payload: {"task":"review"}]', '[To give this worker more work: orca orchestration send]',
+    '────────', '[Agent mail. Reply once to the coordinator.]']
+  const body = 'Review parser changes'
+  for (const [from, header, topic] of [
+    ['──── From: STRUCTWORKER_42 ────', ['Subject: Parser review'], 'Parser review'],
+    ['From: STRUCTWORKER_42', [], body],
+    ['From: STRUCTWORKER_42', ['Subject: '], body]
+  ] as const) {
+    const text = [from, ...header, body, ...footer].join('\n')
+    const input = extract([{kind: 'message', role: 'user', text}])!
+    assert.equal(input.request, topic === body ? body : topic + '\n' + body)
+    assert.equal(await summarize(input, defaults, services(), signal), topic)
+  }
+  const question = '──── From: worker ────\nSubject: Parser question\nWhich parser?\n[Reply: orca orchestration reply --id question]'
+  assert.equal(context(question, '')?.request, 'Parser question\nWhich parser?')
+  const ordinary = 'From: sender@example.test\nSubject: header parsing\nReview parser changes'
+  assert.equal(context(ordinary, '')?.request, ordinary)
+})
+
 test('latest visible messages, ANSI, repeated TUI lines and credential filtering', () => {
   const input = extract([
     { kind: 'message', role: 'user', text: 'old' }, { kind: 'message', role: 'assistant', text: 'old answer' },
@@ -97,4 +119,30 @@ test('normalization cannot assemble the configured credential into a generated t
     { ...svc, fetch: async () => Response.json({choices: [{message: {content: 'ordinary-\x1b[0mpassphrase'}}]}),
       key: async () => key }, signal)
   assert.equal(output, undefined)
+})
+
+test('credential spanning the context limit stays private in model requests and fallback titles', async () => {
+  const key = 'QZXCANARY-secret'
+  assert.equal(context('Fix QZX\x1b[0mCANARY-secret', '', key)?.request, 'Fix [redacted]')
+  const svc = services()
+  svc.key = async () => key
+  const config = { ...defaults, provider: 'openai-compatible' as const, endpoint: 'https://provider.test' }
+  for (const role of ['user', 'assistant']) {
+    const text = role === 'user' ? 'Fix' + ' '.repeat(3988) + key + ' parser' :
+      'Done ' + key + ' '.repeat(3988) + 'end'
+    const cli = new CliTabRenamer(async () => ({
+      orcaSessionId: 's', entries: [{kind: 'message', role, text}]
+    }), async () => [])
+    const page = await cli.read({kind: 'chat', key: 'chat:s', session: 's', destination: 'tab', title: ''},
+      event('done', 1), signal)
+    const input = page.context!
+    assert.equal(await summarize(input, config, svc, signal), 'Parser fix')
+    const body = JSON.parse(String(svc.calls.at(-1)!.body))
+    const sent = JSON.parse(body.messages.at(-1).content)
+    const content = role === 'user' ? sent.request : sent.reply
+    assert.ok(content.length <= 4000)
+    assert.ok(!content.includes('Q') && !content.includes('secret'))
+    const fallback = await summarize(input, config, svc, signal, true)
+    assert.ok(fallback && !fallback.includes('Q') && !fallback.includes('secret'))
+  }
 })
