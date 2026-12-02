@@ -347,6 +347,22 @@
 
       <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
 
+      <section class="card" aria-labelledby="workspace-heading">
+        <div class="card-head">
+          <h2 id="workspace-heading" class="card-title">Workspace</h2>
+          <span id="workspace-branch" class="badge badge-neutral" hidden>—</span>
+        </div>
+        <div class="field-row">
+          <span id="workspace-name" class="paused-label">No active workspace</span>
+          <button id="rename-workspace-btn" class="btn btn-primary" type="button" disabled>
+            Auto-rename
+          </button>
+        </div>
+        <p class="hint">
+          Summarize the current workspace on demand using your configured model or local heuristic.
+        </p>
+      </section>
+
       <section class="card" aria-labelledby="model-heading">
         <div class="card-head">
           <h2 id="model-heading" class="card-title">Summary Model</h2>
@@ -448,6 +464,10 @@
         const refreshBtn = document.getElementById('refresh-btn')
         const feedbackEl = document.getElementById('feedback')
 
+        const workspaceBranch = document.getElementById('workspace-branch')
+        const workspaceName = document.getElementById('workspace-name')
+        const renameWorkspaceBtn = document.getElementById('rename-workspace-btn')
+
         const credBadge = document.getElementById('cred-badge')
         const providerSelect = document.getElementById('provider-select')
         const remoteFields = document.getElementById('remote-fields')
@@ -485,6 +505,7 @@
           provider: 'heuristic',
           endpoint: '',
           model: '',
+          workspace: null,
           secretStatus: null,
           paused: []
         }
@@ -534,6 +555,24 @@
 
           setBadge(statusBadge, state.enabled ? 'Enabled' : 'Paused', state.enabled ? 'success' : 'warning')
           toggleBtn.textContent = state.enabled ? 'Pause' : 'Enable'
+
+          const ws = state.workspace
+          if (ws && ws.workspaceId) {
+            workspaceName.textContent = ws.displayName || ws.branch || ws.workspaceId
+            workspaceName.title = ws.displayName || ws.workspaceId
+            if (ws.branch) {
+              workspaceBranch.textContent = ws.branch
+              workspaceBranch.hidden = false
+            } else {
+              workspaceBranch.hidden = true
+            }
+            renameWorkspaceBtn.disabled = locked
+          } else {
+            workspaceName.textContent = 'No active workspace'
+            workspaceName.title = ''
+            workspaceBranch.hidden = true
+            renameWorkspaceBtn.disabled = true
+          }
 
           const draftIsHeuristic = draft.provider === 'heuristic'
           remoteFields.hidden = draftIsHeuristic
@@ -644,8 +683,9 @@
           refreshing = true
           render()
           try {
-            const [settings, secretStatus, paused] = await Promise.all([
+            const [settings, workspace, secretStatus, paused] = await Promise.all([
               window.orca.settings.get(),
+              window.orca.plugin.request('workspace.status'),
               window.orca.plugin.request('secrets.status'),
               window.orca.plugin.request('targets.listPaused')
             ])
@@ -661,6 +701,7 @@
               provider: typeof settings.provider === 'string' ? settings.provider : 'heuristic',
               endpoint: typeof settings.endpoint === 'string' ? settings.endpoint : '',
               model: typeof settings.model === 'string' ? settings.model : '',
+              workspace: workspace && workspace.workspaceId ? workspace : null,
               secretStatus,
               paused: Array.isArray(paused) ? paused : []
             }
@@ -779,6 +820,19 @@
 
         saveModelBtn.addEventListener('click', handleSaveModel)
 
+        renameWorkspaceBtn.addEventListener('click', () => {
+          void runMutation(async () => {
+            const result = await window.orca.plugin.request('workspace.rename')
+            if (result && result.renamed && result.name) {
+              showFeedback('Workspace renamed to: ' + result.name, 'success')
+            } else if (result && result.unchanged) {
+              showFeedback('Workspace name is already up to date.', 'neutral')
+            } else {
+              showFeedback((result && result.reason) || 'Could not summarize workspace.', 'error')
+            }
+          }, 'Failed to rename workspace.')
+        })
+
         toggleBtn.addEventListener('click', () => {
           const nextEnabled = !state.enabled
           void runMutation(async () => {
@@ -811,6 +865,9 @@
 
         if (window.orca) {
           window.orca.settings.onDidChange(() => {
+            if (!mutating) void refresh(false)
+          })
+          window.orca.on('workspace.changed', () => {
             if (!mutating) void refresh(false)
           })
           void refresh(true)

@@ -52,7 +52,7 @@ export function localCli(configured: () => string, run: Execute = execute): Cli 
 
 type Agent = {
   orcaSessionId: string | null; kind: 'chat' | 'terminal'; hostId: string; paneKey: string
-  title: string | null; worktreeId: string
+  title: string | null; worktreeId: string; updatedAt: number
 }
 type Tab = { tabId: string; title: string | null; panes: { type: string; handle?: string; leafId?: string } }
 type Layout = { type: 'split'; first: Layout; second: Layout } | { type: 'group'; tabs: Tab[] }
@@ -72,6 +72,12 @@ export class CliTabRenamer implements TabRenamer {
   async chatPanes(signal: AbortSignal) {
     const result = await this.cli(['agent', 'list'], signal) as { agents: Agent[]; truncated?: boolean }
     if (!result.truncated) return new Set(result.agents.filter(a => a.kind === 'chat' && a.hostId === 'local').map(a => a.paneKey))
+  }
+
+  async workspaceAgents(workspaceId: string, signal: AbortSignal) {
+    const selector = /^(?:identity|folder):/.test(workspaceId) ? workspaceId : 'id:' + workspaceId
+    const { agents } = await this.cli(['agent', 'list', '--worktree', selector], signal) as { agents: Agent[] }
+    return agents.filter(agent => agent.hostId === 'local').sort((a, b) => b.updatedAt - a.updatedAt)
   }
 
   async resolve(event: Status, signal: AbortSignal): Promise<Target | undefined> {
@@ -109,36 +115,43 @@ export class CliTabRenamer implements TabRenamer {
   }
 
   async read(target: Target, event: Status, signal: AbortSignal): Promise<Transcript> {
-    for (const limit of [20, 100]) {
-      let page
-      try {
-        page = await this.cli(['agent', 'read', 'orca_session_id:' + target.session, '--limit', String(limit)], signal) as {
-          orcaSessionId: string; entries: Entry[]; state?: string; limited: boolean
-        }
-      } catch (error) {
-        if (signal.aborted || target.kind !== 'terminal') throw error
-        return this.weakRead(event.terminalId || target.destination, signal)
-      }
-      if (page.orcaSessionId !== target.session) return {}
-      if (page.state === 'working') return { working: true }
-      const visible = latestVisible(page.entries)
-      if (limit === 20 && page.limited && !visible.request) continue
-      if (!visible.request && !visible.reply) return {}
-      if (page.limited && !visible.request) return {}
-      const visibleDigest = createHash('sha256').update(JSON.stringify(visible)).digest('hex')
-      // Orca 1.4.284 supplies ordered entries without turn IDs or message timestamps.
-      let trailingTools = false
-      for (let i = page.entries.length - 1; i >= 0; i--) {
-        const entry = page.entries[i]
-        if (entry.kind === 'message' && (entry.role === 'user' || entry.role === 'assistant') && entry.text?.trim()) break
-        if (entry.kind === 'tool' || entry.tools?.length) {
-          trailingTools = true
-          break
-        }
-      }
-      return { context: visible, visibleDigest, trailingTools }
+    let transcript
+    try {
+      transcript = await this.readSession(target.session, signal, true)
+    } catch (error) {
+      if (signal.aborted || target.kind !== 'terminal') throw error
+      return this.weakRead(event.terminalId || target.destination, signal)
     }
-    return {}
+    if (!transcript) return {}
+    if (transcript.working) return { working: true }
+    const { visible, entries } = transcript
+    const visibleDigest = createHash('sha256').update(JSON.stringify(visible)).digest('hex')
+    // Orca 1.4.284 supplies ordered entries without turn IDs or message timestamps.
+    let trailingTools = false
+    for (let i = entries.length - 1; i >= 0; i--) {
+      const entry = entries[i]
+      if (entry.kind === 'message' && (entry.role === 'user' || entry.role === 'assistant') && entry.text?.trim()) break
+      if (entry.kind === 'tool' || entry.tools?.length) {
+        trailingTools = true
+        break
+      }
+    }
+    return { context: visible, visibleDigest, trailingTools }
+  }
+
+  async readSession(session: string, signal: AbortSignal, completedOnly = false) {
+    for (const limit of [20, 100]) {
+      const page = await this.cli(['agent', 'read', 'orca_session_id:' + session, '--limit', String(limit)], signal) as {
+        orcaSessionId: string; entries: Entry[]; state?: string; limited: boolean
+      }
+      if (page.orcaSessionId !== session) return
+      const working = page.state === 'working'
+      const visible = latestVisible(page.entries)
+      if (completedOnly && working) return { working, visible, entries: page.entries }
+      if (page.limited && !visible.request) continue
+      if (visible.request || visible.reply) return { working, visible, entries: page.entries }
+      return
+    }
   }
 
   async rename(target: Target, title: string, signal: AbortSignal) {

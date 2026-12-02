@@ -1,8 +1,9 @@
 import type { Disposable, OrcaWorkerApi } from 'orca/worker'
 import { CliTabRenamer, localCli, type Cli } from './targets.ts'
 import { safeLogger, secretKey, summarize } from './summary.ts'
+import { workspaceActions } from './workspace.ts'
 import { clock, Turns, type Clock } from './turns.ts'
-import { defaults, type Config, type Status, type TitleRecord } from './types.ts'
+import { defaults, type Config, type Context, type Status, type TitleRecord } from './types.ts'
 
 type Dependencies = { cli?: Cli; clock?: Clock; fetch?: typeof fetch }
 let stop: (() => Promise<void>) | undefined
@@ -72,9 +73,11 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
       throw Object.assign(new Error('Credential scope changed.'), { code: 'conflict' })
     return secretKey
   }
+  const summary = (input: Context, signal: AbortSignal, localOnly?: boolean) => summarize(input, config, model, signal, localOnly)
+  const workspace = workspaceActions(orca.host, targets, summary, lifetime.signal, log)
   const turns = new Turns({
     targets, config: () => config, clock: deps.clock ?? clock, log,
-    summary: (input, signal, localOnly) => summarize(input, config, model, signal, localOnly),
+    summary,
     record: async key => { if (dirty) await persist(); return records[key] },
     save: (key, record) => change(next => { next[key] = record }),
     suggest: async (event, candidate, signal) => {
@@ -147,6 +150,14 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
     records = (await orca.storage.get('titles') as Record<string, TitleRecord> | null) ?? {}
     listeners.push(orca.settings.onDidChange(() => { void refresh().catch(() => log('host_failed')) }),
       orca.commands.register('toggle', () => orca.settings.set('enabled', !config.enabled)),
+      orca.panels.handle('workspace.status', workspace.status),
+      orca.panels.handle('workspace.rename', workspace.renameCurrentWorkspace),
+      orca.commands.register('renameWorkspace', async () => {
+        const result = await workspace.renameCurrentWorkspace()
+        if (result.renamed) return 'Renamed workspace to ' + result.name
+        if (result.unchanged) return 'Workspace name unchanged.'
+        return result.reason
+      }),
       orca.commands.register('resume', async args => {
         const keys = paused()
         let key: string | undefined

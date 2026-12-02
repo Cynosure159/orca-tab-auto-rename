@@ -16,6 +16,9 @@
       "kind": "workspace:read"
     },
     {
+      "kind": "workspace:write"
+    },
+    {
       "kind": "storage:own"
     },
     {
@@ -122,6 +125,11 @@
       {
         "id": "resume",
         "title": "Resume automatic naming for a paused tab"
+      },
+      {
+        "id": "renameWorkspace",
+        "title": "Auto-rename current workspace",
+        "when": "workspace"
       }
     ],
     "statusBarItems": [
