@@ -107,6 +107,12 @@
         color: var(--fg-muted);
       }
 
+      .divider {
+        height: 1px;
+        background: var(--border);
+        margin: 2px 0;
+      }
+
       .badge {
         display: inline-flex;
         align-items: center;
@@ -135,39 +141,27 @@
         background: color-mix(in srgb, var(--warning) 12%, transparent);
       }
 
-      .meta-grid {
-        margin: 0;
+      .field {
         display: flex;
         flex-direction: column;
-        gap: 6px;
+        gap: 4px;
       }
 
-      .meta-row {
-        display: grid;
-        grid-template-columns: 74px minmax(0, 1fr);
-        align-items: baseline;
-        gap: 8px;
-      }
-
-      .meta-row dt {
-        color: var(--fg-muted);
+      .field-label {
         font-size: 12px;
+        color: var(--fg-muted);
       }
 
-      .meta-row dd {
-        margin: 0;
-        min-width: 0;
+      .field-row {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
       }
 
       .mono {
         font-family: var(--orca-font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
         font-size: 12px;
-      }
-
-      .truncate {
-        overflow: hidden;
-        text-overflow: ellipsis;
-        white-space: nowrap;
       }
 
       .hint {
@@ -182,7 +176,8 @@
         gap: 8px;
       }
 
-      .input {
+      .input,
+      .select {
         width: 100%;
         padding: 7px 9px;
         border-radius: 6px;
@@ -194,11 +189,13 @@
         outline: none;
       }
 
-      .input:focus {
+      .input:focus,
+      .select:focus {
         border-color: var(--accent);
       }
 
-      .input:disabled {
+      .input:disabled,
+      .select:disabled {
         opacity: 0.55;
         cursor: not-allowed;
       }
@@ -206,6 +203,7 @@
       .form-actions {
         display: flex;
         gap: 8px;
+        flex-wrap: wrap;
       }
 
       .btn {
@@ -349,30 +347,66 @@
 
       <div id="feedback" class="feedback" role="status" aria-live="polite" hidden></div>
 
-      <section class="card" aria-labelledby="cred-heading">
+      <section class="card" aria-labelledby="model-heading">
         <div class="card-head">
-          <h2 id="cred-heading" class="card-title">Model API Credential</h2>
+          <h2 id="model-heading" class="card-title">Summary Model</h2>
           <span id="cred-badge" class="badge badge-neutral">—</span>
         </div>
 
-        <dl class="meta-grid">
-          <div class="meta-row">
-            <dt>Provider</dt>
-            <dd id="provider-value" class="mono">—</dd>
+        <div class="field">
+          <label class="field-label" for="provider-select">Summary provider</label>
+          <select id="provider-select" class="select" disabled>
+            <option value="heuristic">heuristic (Local, no API)</option>
+            <option value="openai-compatible">openai-compatible</option>
+            <option value="anthropic">anthropic</option>
+            <option value="local-http">local-http</option>
+          </select>
+        </div>
+
+        <div id="remote-fields" class="secret-controls">
+          <div class="field">
+            <label class="field-label" for="endpoint-input">Full model API endpoint</label>
+            <input
+              id="endpoint-input"
+              class="input mono"
+              type="url"
+              placeholder="https://api.openai.com/v1/chat/completions"
+              autocomplete="off"
+              spellcheck="false"
+              disabled
+            />
           </div>
-          <div class="meta-row">
-            <dt>Endpoint</dt>
-            <dd id="endpoint-value" class="mono truncate">—</dd>
+
+          <div class="field">
+            <label class="field-label" for="model-input">Model name</label>
+            <input
+              id="model-input"
+              class="input mono"
+              type="text"
+              placeholder="gpt-4o-mini"
+              autocomplete="off"
+              spellcheck="false"
+              disabled
+            />
           </div>
-          <div class="meta-row">
-            <dt>Keystore</dt>
-            <dd id="protection-value" class="mono">—</dd>
-          </div>
-        </dl>
+        </div>
+
+        <div class="form-actions">
+          <button id="save-model-btn" class="btn btn-primary" type="button" disabled>
+            Save model settings
+          </button>
+        </div>
+
+        <div class="divider"></div>
+
+        <div class="field-row">
+          <span class="field-label">API key</span>
+          <span id="protection-value" class="mono hint">—</span>
+        </div>
 
         <p id="cred-hint" class="hint"></p>
 
-        <div class="secret-controls" role="group" aria-labelledby="cred-heading">
+        <div class="secret-controls" role="group" aria-label="Model API credential">
           <label class="sr-only" for="secret-input">API key</label>
           <input
             id="secret-input"
@@ -415,8 +449,11 @@
         const feedbackEl = document.getElementById('feedback')
 
         const credBadge = document.getElementById('cred-badge')
-        const providerValue = document.getElementById('provider-value')
-        const endpointValue = document.getElementById('endpoint-value')
+        const providerSelect = document.getElementById('provider-select')
+        const remoteFields = document.getElementById('remote-fields')
+        const endpointInput = document.getElementById('endpoint-input')
+        const modelInput = document.getElementById('model-input')
+        const saveModelBtn = document.getElementById('save-model-btn')
         const protectionValue = document.getElementById('protection-value')
         const credHint = document.getElementById('cred-hint')
         const secretInput = document.getElementById('secret-input')
@@ -427,13 +464,37 @@
         const pausedList = document.getElementById('paused-list')
         const pausedEmpty = document.getElementById('paused-empty')
 
+        const placeholders = {
+          'openai-compatible': {
+            endpoint: 'https://api.openai.com/v1/chat/completions',
+            model: 'gpt-4o-mini'
+          },
+          anthropic: {
+            endpoint: 'https://api.anthropic.com/v1/messages',
+            model: 'claude-3-5-haiku-latest'
+          },
+          'local-http': {
+            endpoint: 'http://127.0.0.1:11434/v1/chat/completions',
+            model: 'qwen2.5:7b'
+          }
+        }
+
         let state = {
           loaded: false,
           enabled: true,
+          provider: 'heuristic',
+          endpoint: '',
+          model: '',
           secretStatus: null,
           paused: []
         }
+        let draft = {
+          provider: 'heuristic',
+          endpoint: '',
+          model: ''
+        }
         let currentScopeKey = null
+        let modelDirty = false
         let mutating = false
         let refreshing = false
         let refreshGen = 0
@@ -455,47 +516,69 @@
           return mutating || refreshing
         }
 
+        function hasModelChanges() {
+          return (
+            draft.provider !== state.provider ||
+            draft.endpoint.trim() !== state.endpoint ||
+            draft.model.trim() !== state.model
+          )
+        }
+
         function render() {
           const locked = isBusy() || !state.loaded
           toggleBtn.disabled = locked
           refreshBtn.disabled = isBusy()
+          providerSelect.disabled = locked
 
           if (!state.loaded) return
 
           setBadge(statusBadge, state.enabled ? 'Enabled' : 'Paused', state.enabled ? 'success' : 'warning')
           toggleBtn.textContent = state.enabled ? 'Pause' : 'Enable'
 
+          const draftIsHeuristic = draft.provider === 'heuristic'
+          remoteFields.hidden = draftIsHeuristic
+          endpointInput.disabled = locked || draftIsHeuristic
+          modelInput.disabled = locked || draftIsHeuristic
+          const hintPair = placeholders[draft.provider] || placeholders['openai-compatible']
+          endpointInput.placeholder = hintPair.endpoint
+          modelInput.placeholder = hintPair.model
+          saveModelBtn.disabled = locked || !hasModelChanges()
+
           const status = state.secretStatus || {}
-          providerValue.textContent = status.provider || 'heuristic'
-          endpointValue.textContent = status.endpoint || '(not configured)'
-          endpointValue.title = status.endpoint || ''
           protectionValue.textContent = status.protection === 'os-keyring' ? 'OS keyring' : 'Unavailable'
 
-          const isHeuristic = status.provider === 'heuristic'
+          const savedIsHeuristic = state.provider === 'heuristic'
           const hasScope = Boolean(status.secretKey)
           const keyringReady = status.protection === 'os-keyring'
+          const scopeUnsaved = draft.provider !== state.provider || draft.endpoint.trim() !== state.endpoint
 
-          if (isHeuristic) {
+          if (scopeUnsaved) {
+            setBadge(credBadge, 'Unsaved changes', 'warning')
+            credHint.textContent = 'Save model settings first so the API key binds to the updated provider and endpoint.'
+          } else if (savedIsHeuristic) {
             setBadge(credBadge, 'Local only', 'neutral')
             credHint.textContent = 'Heuristic mode runs locally and does not require an API key.'
           } else if (!hasScope) {
             setBadge(credBadge, 'Endpoint required', 'warning')
-            credHint.textContent = 'Set a valid http(s) endpoint in Orca Settings before saving an API key.'
+            credHint.textContent = 'Enter a valid http(s) endpoint above and save before storing an API key.'
           } else if (!keyringReady) {
             setBadge(credBadge, 'Keystore unavailable', 'warning')
             credHint.textContent = 'OS keyring is unavailable; external model requests fall back to local heuristic mode.'
           } else if (status.configured) {
             setBadge(credBadge, 'Configured', 'success')
             credHint.textContent = 'An API key is stored in the OS keyring for this provider and endpoint origin.'
+          } else if (state.provider === 'local-http') {
+            setBadge(credBadge, 'Optional', 'neutral')
+            credHint.textContent = 'API key is optional for local-http; save one if your local server requires auth.'
           } else {
             setBadge(credBadge, 'Not set', 'warning')
             credHint.textContent = 'Enter an API key to enable external summarization for this endpoint.'
           }
 
-          const canWrite = !locked && !isHeuristic && hasScope && keyringReady
-          secretInput.disabled = !canWrite
-          saveSecretBtn.disabled = !canWrite
-          deleteSecretBtn.disabled = !canWrite || !status.configured
+          const canWriteKey = !locked && !scopeUnsaved && !savedIsHeuristic && hasScope && keyringReady
+          secretInput.disabled = !canWriteKey
+          saveSecretBtn.disabled = !canWriteKey
+          deleteSecretBtn.disabled = !canWriteKey || !status.configured
 
           const items = Array.isArray(state.paused) ? state.paused : []
           pausedList.replaceChildren()
@@ -539,7 +622,20 @@
           }
         }
 
-        async function refresh() {
+        function syncDraftFromState(force = false) {
+          if (!force && modelDirty) return
+          draft = {
+            provider: state.provider,
+            endpoint: state.endpoint,
+            model: state.model
+          }
+          providerSelect.value = draft.provider
+          endpointInput.value = draft.endpoint
+          modelInput.value = draft.model
+          modelDirty = false
+        }
+
+        async function refresh(forceSyncDraft = false) {
           if (!window.orca) {
             showFeedback('Orca frame API is unavailable.', 'error')
             return
@@ -562,9 +658,13 @@
             state = {
               loaded: true,
               enabled: settings.enabled !== false,
+              provider: typeof settings.provider === 'string' ? settings.provider : 'heuristic',
+              endpoint: typeof settings.endpoint === 'string' ? settings.endpoint : '',
+              model: typeof settings.model === 'string' ? settings.model : '',
               secretStatus,
               paused: Array.isArray(paused) ? paused : []
             }
+            syncDraftFromState(forceSyncDraft)
           } catch {
             if (gen !== refreshGen) return
             showFeedback('Failed to load plugin status.', 'error')
@@ -576,7 +676,7 @@
           }
         }
 
-        async function runMutation(action, errorMessage) {
+        async function runMutation(action, errorMessage, forceSyncDraft = false) {
           if (!window.orca || mutating || refreshing || !state.loaded) return
           mutating = true
           showFeedback('')
@@ -592,8 +692,52 @@
             }
           } finally {
             mutating = false
-            await refresh()
+            await refresh(forceSyncDraft)
           }
+        }
+
+        function handleSaveModel() {
+          if (!window.orca || isBusy() || !state.loaded || !hasModelChanges()) return
+          const nextProvider = draft.provider
+          const nextEndpoint = draft.endpoint.trim()
+          const nextModel = draft.model.trim()
+
+          if (nextProvider !== 'heuristic') {
+            let parsed
+            try {
+              parsed = new URL(nextEndpoint)
+            } catch {
+              showFeedback('Enter a valid full http(s) endpoint URL.', 'error')
+              return
+            }
+            if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+              showFeedback('Endpoint URL must start with http:// or https://.', 'error')
+              return
+            }
+            if (!nextModel) {
+              showFeedback('Enter a model name.', 'error')
+              return
+            }
+          }
+
+          void runMutation(
+            async () => {
+              if (nextProvider !== state.provider) {
+                await window.orca.settings.set('provider', nextProvider)
+              }
+              if (nextProvider !== 'heuristic') {
+                if (nextEndpoint !== state.endpoint) {
+                  await window.orca.settings.set('endpoint', nextEndpoint)
+                }
+                if (nextModel !== state.model) {
+                  await window.orca.settings.set('model', nextModel)
+                }
+              }
+              showFeedback('Model settings saved.', 'success')
+            },
+            'Failed to save model settings.',
+            true
+          )
         }
 
         function handleSaveSecret() {
@@ -601,7 +745,7 @@
           const expectedSecretKey = currentScopeKey
           const value = secretInput.value.trim()
           if (!expectedSecretKey) {
-            showFeedback('Configure a valid provider and endpoint first.', 'error')
+            showFeedback('Save a valid provider and endpoint first.', 'error')
             return
           }
           if (!value) {
@@ -615,6 +759,26 @@
           }, 'Failed to save API key.')
         }
 
+        providerSelect.addEventListener('change', () => {
+          draft.provider = providerSelect.value
+          modelDirty = hasModelChanges()
+          render()
+        })
+
+        endpointInput.addEventListener('input', () => {
+          draft.endpoint = endpointInput.value
+          modelDirty = hasModelChanges()
+          render()
+        })
+
+        modelInput.addEventListener('input', () => {
+          draft.model = modelInput.value
+          modelDirty = hasModelChanges()
+          render()
+        })
+
+        saveModelBtn.addEventListener('click', handleSaveModel)
+
         toggleBtn.addEventListener('click', () => {
           const nextEnabled = !state.enabled
           void runMutation(async () => {
@@ -623,7 +787,7 @@
         })
 
         refreshBtn.addEventListener('click', () => {
-          if (!mutating) void refresh()
+          if (!mutating) void refresh(true)
         })
 
         saveSecretBtn.addEventListener('click', handleSaveSecret)
@@ -647,9 +811,9 @@
 
         if (window.orca) {
           window.orca.settings.onDidChange(() => {
-            if (!mutating) void refresh()
+            if (!mutating) void refresh(false)
           })
-          void refresh()
+          void refresh(true)
         }
       })()
     </script>
