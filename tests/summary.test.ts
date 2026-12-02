@@ -95,6 +95,21 @@ test('missing key/protection, offline, HTTP error, invalid JSON and timeout use 
   assert.deepEqual(svc.logs, Array(4).fill('provider_fallback'))
 })
 
+test('heuristic uses the request following a Markdown quotation', async () => {
+  const request = '> 在设置页启用插件。\n\n这些我想直接在侧边栏就可以配置。'
+  assert.equal(await summarize([{ request, reply: '' }], defaults, services(), signal), '这些我想直接在侧边栏就可以配置')
+})
+
+test('titles and heuristic summaries strip formatting around the topic', async () => {
+  for (const prefix of ['1. ', '1) ', '1、', '- ', '* ', '• ', '> ', '## ', '标题：', '标题:', 'Title: ', '> 1. 标题：“']) {
+    const request = prefix + '配置侧边栏' + (prefix.endsWith('“') ? '”。' : ';')
+    assert.equal(title(request, 20), '配置侧边栏')
+    assert.equal(await summarize([{ request, reply: '' }], defaults, services(), signal), '配置侧边栏')
+  }
+  assert.equal(title('`Title: “1. 配置侧边栏。”`；', 20), '配置侧边栏')
+  assert.equal(title('2.5 release.', 20), '2.5 release')
+})
+
 test('heuristic keeps the requested action and a named file when the original sentence is too long', async () => {
   const input = [{ request: 'Please fix the handling of null values in parser.ts', reply: '' }]
   const svc = services()
