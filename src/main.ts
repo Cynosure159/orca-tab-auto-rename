@@ -73,7 +73,7 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
       throw Object.assign(new Error('Credential scope changed.'), { code: 'conflict' })
     return secretKey
   }
-  const summary = (input: Context | WorkspaceInput, signal: AbortSignal, localOnly?: boolean) => summarize(input, config, model, signal, localOnly)
+  const summary = (input: Context[] | WorkspaceInput, signal: AbortSignal, localOnly?: boolean) => summarize(input, config, model, signal, localOnly)
   const workspace = workspaceActions(orca.host, targets, summary, () => config.maxTitleLength, lifetime.signal, log)
   const turns = new Turns({
     targets, config: () => config, clock: deps.clock ?? clock, log,

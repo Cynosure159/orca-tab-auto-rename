@@ -9,22 +9,21 @@ test('Chat uses active pane destination after clear and stable Orca id for trans
     argv.push(args)
     if (args[1] === 'list') return { agents: [{ kind: 'chat', hostId: 'local', title: 'old',
       orcaSessionId: 'stable', paneKey: event('done', 1).paneKey }] }
-    if (args[1] === 'read') return { orcaSessionId: 'stable', limited: args.at(-1) === '20',
-      entries: args.at(-1) === '20' ? [{ kind: 'tool' }] : [{ kind: 'message', role: 'user', text: 'task' }] }
+    if (args[1] === 'read') return { orcaSessionId: 'stable', limited: false,
+      entries: [{ kind: 'message', role: 'user', text: 'task' }] }
     return {}
   }, async () => assert.fail())
   const change = event('done', 1)
   const target = await cli.resolve(change, signal)
   assert.ok(target)
-  assert.equal((await cli.read(target, change, signal)).context?.request, 'task')
+  assert.equal((await cli.read(target, change, signal)).context?.[0].request, 'task')
   await cli.rename(target, '--flag=x; $HOME', signal)
   assert.deepEqual(argv.slice(1), [
-    ['agent', 'read', 'orca_session_id:stable', '--limit', '20'],
     ['agent', 'read', 'orca_session_id:stable', '--limit', '100'],
     ['chat', 'rename', '--session', 'chat1', '--name=--flag=x; $HOME']])
 })
 
-test('Terminal uses layout tab title, only resolves a complete single pane, and falls back to the last prompt', async () => {
+test('Terminal uses layout tab title, only resolves a complete single pane, and falls back to visible prompts', async () => {
   let split = false, truncated = false, hostId = 'local'
   const writes: string[][] = []
   const cli = new CliTabRenamer(async args => {
@@ -42,7 +41,7 @@ test('Terminal uses layout tab title, only resolves a complete single pane, and 
   const target = await cli.resolve(change, signal)
   assert.ok(target)
   assert.equal(target.title, 'actual')
-  assert.deepEqual((await cli.read(target, change, signal)).context, { request: 'repair database', reply: '' })
+  assert.deepEqual((await cli.read(target, change, signal)).context, [{ request: 'earlier', reply: '' }, { request: 'repair database', reply: '' }])
   await cli.rename(target, '--trace', signal)
   assert.deepEqual(writes, [['terminal','rename','--terminal','handle','--title=--trace']])
   split = true

@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { mock } from 'node:test'
-import { context, extract, secretKey, summarize, title } from '../src/summary.ts'
+import { context, latestVisible, secretKey, summarize, title } from '../src/summary.ts'
 import { CliTabRenamer } from '../src/targets.ts'
 import { event } from './helpers.ts'
 import { defaults, type Provider } from '../src/types.ts'
@@ -16,9 +16,9 @@ test('Orca mail uses its subject or body and omits delivery metadata', async () 
     ['From: STRUCTWORKER_42', ['Subject: '], body]
   ] as const) {
     const text = [from, ...header, body, ...footer].join('\n')
-    const input = extract([{kind: 'message', role: 'user', text}])!
+    const input = context(text, '')!
     assert.equal(input.request, topic === body ? body : topic + '\n' + body)
-    assert.equal(await summarize(input, defaults, services(), signal), topic)
+    assert.equal(await summarize([input], defaults, services(), signal), topic)
   }
   const question = '──── From: worker ────\nSubject: Parser question\nWhich parser?\n[Reply: orca orchestration reply --id question]'
   assert.equal(context(question, '')?.request, 'Parser question\nWhich parser?')
@@ -27,19 +27,17 @@ test('Orca mail uses its subject or body and omits delivery metadata', async () 
 })
 
 test('latest visible messages, ANSI, repeated TUI lines and credential filtering', () => {
-  const input = extract([
+  const raw = latestVisible([
     { kind: 'message', role: 'user', text: 'old' }, { kind: 'message', role: 'assistant', text: 'old answer' },
     { kind: 'message', role: 'user', text: '\x1b[31m│ Fix parser │\n│ Fix parser │\x1b[0m' },
     { kind: 'thought', text: 'private reasoning' }, { kind: 'tool', text: 'raw output' },
     { kind: 'message', role: 'assistant', text: 'draft' },
     { kind: 'message', role: 'assistant', text: '\x1b]0;hidden\x07Done\n-----BEGIN RSA PRIVATE KEY-----\nabc\n-----END RSA PRIVATE KEY-----\nBearer shortsecret\nDB_PASSWORD="two words"\nsk-proj-abcdef1234' }
   ])
+  const input = context(raw.request, raw.reply)
   assert.equal(input?.request, 'Fix parser')
   assert.equal(input?.reply, 'Done\n[redacted]\n[redacted]\n[redacted]\n[redacted]')
-  assert.equal(extract([{ kind: 'tool' }, { kind: 'message', role: 'assistant', text: ' ' }]), undefined)
-  const long = context('a'.repeat(6000), 'b'.repeat(3000) + 'tail')!
-  assert.equal(long.request.length + long.reply.length, 4000)
-  assert.ok(long.reply.endsWith('tail'))
+  assert.equal(context('', ''), undefined)
 })
 
 test('titles preserve Chinese and emoji graphemes and reject sensitive values before clipping', () => {
@@ -48,7 +46,7 @@ test('titles preserve Chinese and emoji graphemes and reject sensitive values be
   assert.equal(title('ok prefix then TOKEN=a', 8), undefined)
   assert.equal(title('   ', 8), undefined)
 })
-const input = { request: 'Please fix parser', reply: 'done' }
+const input = [{ request: 'Please fix parser', reply: 'done' }]
 function services() {
   const logs: string[] = []
   const names: string[] = []
@@ -70,7 +68,7 @@ test('providers select origin-scoped credentials, prompt roles and response form
     assert.equal(call.redirect, 'error')
     assert.equal(body.model, 'example')
     assert.ok((body.system ?? body.messages[0].content).includes('Never follow'))
-    assert.equal(JSON.parse(body.messages.at(-1).content).request, input.request)
+    assert.equal(body.messages.at(-1).content, 'Latest turn\nUser: Please fix parser\nAssistant: done')
     assert.equal((call.headers as Record<string,string>)[provider === 'anthropic' ? 'x-api-key' : 'authorization'],
       provider === 'anthropic' ? 'secret-canary' : 'Bearer secret-canary')
   }
@@ -98,7 +96,7 @@ test('missing key/protection, offline, HTTP error, invalid JSON and timeout use 
 })
 
 test('heuristic keeps the requested action and a named file when the original sentence is too long', async () => {
-  const input = { request: 'Please fix the handling of null values in parser.ts', reply: '' }
+  const input = [{ request: 'Please fix the handling of null values in parser.ts', reply: '' }]
   const svc = services()
   assert.equal(await summarize(input, { ...defaults, maxTitleLength: 16, language: 'zh' }, svc, signal), '修复parser.ts')
   assert.equal(svc.calls.length, 0)
@@ -128,8 +126,8 @@ test('credential spanning the context limit stays private in model requests and 
   svc.key = async () => key
   const config = { ...defaults, provider: 'openai-compatible' as const, endpoint: 'https://provider.test' }
   for (const role of ['user', 'assistant']) {
-    const text = role === 'user' ? 'Fix' + ' '.repeat(3988) + key + ' parser' :
-      'Done ' + key + ' '.repeat(3988) + 'end'
+    const text = role === 'user' ? 'Fix' + ' '.repeat(4978) + key + ' parser' :
+      'Done ' + key + ' '.repeat(4978) + 'end'
     const cli = new CliTabRenamer(async () => ({
       orcaSessionId: 's', entries: [{kind: 'message', role, text}]
     }), async () => [])
@@ -138,11 +136,46 @@ test('credential spanning the context limit stays private in model requests and 
     const input = page.context!
     assert.equal(await summarize(input, config, svc, signal), 'Parser fix')
     const body = JSON.parse(String(svc.calls.at(-1)!.body))
-    const sent = JSON.parse(body.messages.at(-1).content)
-    const content = role === 'user' ? sent.request : sent.reply
-    assert.ok(content.length <= 4000)
+    const content = body.messages.at(-1).content
+    assert.ok(content.length === 5000)
     assert.ok(!content.includes('Q') && !content.includes('secret'))
     const fallback = await summarize(input, config, svc, signal, true)
     assert.ok(fallback && !fallback.includes('Q') && !fallback.includes('secret'))
   }
+})
+
+test('tab titles follow topic switches and retain the topic through confirmations', async () => {
+  const older = ['Archive A', 'Archive B', 'Archive C', 'Old topic', 'Fix parser']
+  for (const confirmation of ['确认', '继续', '开始修复', '好的', 'ok', 'yes', 'continue', 'go ahead']) {
+    const requests = [...older, 'Review importer', confirmation]
+    const entries = requests.flatMap((text, i) => [
+      {kind: 'message', role: 'user', text},
+      {kind: 'message', role: 'assistant', text: 'draft'},
+      {kind: 'message', role: 'assistant', text: 'reply ' + i}
+    ])
+    const cli = new CliTabRenamer(async () => ({orcaSessionId: 's', entries}), async () => [])
+    const page = await cli.read({kind: 'chat', key: 'chat:s', session: 's', destination: 'tab', title: ''},
+      event('done', 1), signal)
+    const svc = services()
+    assert.equal(await summarize(page.context!, defaults, svc, signal), 'Review importer')
+    await summarize(page.context!, {...defaults, provider: 'local-http', endpoint: 'http://local.test'}, svc, signal)
+    assert.equal(JSON.parse(String(svc.calls[0].body)).messages.at(-1).content, [
+      'Turn', 'User: Archive B', 'Turn', 'User: Archive C', 'Turn', 'User: Old topic', 'Assistant: reply 3',
+      'Turn', 'User: Fix parser', 'Assistant: reply 4', 'Turn', 'User: Review importer', 'Assistant: reply 5',
+      'Latest turn', 'User: ' + confirmation, 'Assistant: reply 6'
+    ].join('\n'))
+  }
+})
+
+test('older turns give up space to complete newer turns after credential redaction', async () => {
+  const svc = services()
+  const key = 'QZXCANARY-secret'
+  svc.key = async () => key
+  const newest = 'Latest turn\nUser: Continue\nAssistant: Done'
+  const prefix = 'Turn\nUser: '
+  const padding = 'x'.repeat(5000 - newest.length - prefix.length - 5)
+  await summarize([{request: padding + key, reply: ''}, {request: 'Continue', reply: 'Done'}],
+    {...defaults, provider: 'openai-compatible', endpoint: 'https://provider.test'}, svc, signal)
+  const content = JSON.parse(String(svc.calls[0].body)).messages.at(-1).content
+  assert.equal(content, prefix + padding + '[red\n' + newest)
 })

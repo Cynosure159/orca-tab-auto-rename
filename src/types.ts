@@ -26,7 +26,7 @@ export type Target = {
 export type TitleRecord = { lastAppliedTitle: string; pausedByManualEdit: boolean; visibleDigest?: string }
 export type Entry = { kind: string; role?: string; text?: string; tools?: unknown[] }
 export type Context = { request: string; reply: string }
-export type Transcript = { working?: boolean; context?: Context; localOnly?: boolean; trailingTools?: boolean; visibleDigest?: string }
+export type Transcript = { working?: boolean; context?: Context[]; localOnly?: boolean; trailingTools?: boolean; visibleDigest?: string }
 export interface TabRenamer {
   resolve(event: Status, signal: AbortSignal): Promise<Target | undefined>
   read(target: Target, event: Status, signal: AbortSignal): Promise<Transcript>

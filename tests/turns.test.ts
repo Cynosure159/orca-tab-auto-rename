@@ -8,14 +8,14 @@ function setup() {
   const target: Target = { kind: 'chat', key: 'stable', session: 's', destination: 'tab', title: 'manual before installation' }
   const writes: string[] = []
   const records = new Map<string, TitleRecord>()
-  const page = { context: { request: 'topic', reply: '' } }
+  const page = { context: [{ request: 'topic', reply: '' }] }
   const targets: TabRenamer = {
     resolve: async () => ({ ...target }),
     read: async () => page,
     rename: async (_t, text) => { writes.push(text); target.title = text }
   }
   const services = { targets, config: () => defaults, clock, log: () => {}, suggest: async () => {},
-    summary: async (input: { request: string }, _signal: AbortSignal): Promise<string | undefined> => input.request,
+    summary: async (input: { request: string }[], _signal: AbortSignal): Promise<string | undefined> => input[0].request,
     record: async (k: string) => records.get(k), save: async (k: string, r: TitleRecord) => { records.set(k, r) } }
   return { clock, target, writes, records, page, targets, services, turns: new Turns(services) }
 }
@@ -50,7 +50,7 @@ test('failed, cancelled, interrupted, superseded and unconfirmed turns do not wr
 test('tool activity following a failed request keeps the previous title until a new exchange', async () => {
   for (const outcome of ['failure', 'cancellation', 'superseded', 'interruption', 'unconfirmed'] as const) {
     const { turns, clock, writes, targets, records } = setup()
-    let page: Transcript = {context: {request: 'First topic', reply: 'Done'}, visibleDigest: 'A'}
+    let page: Transcript = {context: [{request: 'First topic', reply: 'Done'}], visibleDigest: 'A'}
     targets.read = async () => page
     const complete = async (n: number) => {
       turns.observe(event('working', n))
@@ -59,14 +59,14 @@ test('tool activity following a failed request keeps the previous title until a 
     }
     await complete(1)
     assert.equal(records.get('stable')?.visibleDigest, 'A')
-    page = {context: {request: 'Failed request', reply: ''}, visibleDigest: 'B'}
+    page = {context: [{request: 'Failed request', reply: ''}], visibleDigest: 'B'}
     turns.observe(event('working', 3))
     turns.observe(event('done', 4, {mainAgent: {state: 'done', stateStartedAt: 4, outcome}}))
     await turns.reconcileChats('folder:test', async () => new Set([event('done', 4).paneKey]))
     page.trailingTools = true
     await complete(5)
     assert.deepEqual(writes, ['First topic'])
-    page = {context: {request: 'New topic', reply: 'Done'}, visibleDigest: 'D'}
+    page = {context: [{request: 'New topic', reply: 'Done'}], visibleDigest: 'D'}
     await complete(7)
     assert.deepEqual(writes, ['First topic', 'New topic'])
   }
@@ -75,7 +75,7 @@ test('tool activity following a failed request keeps the previous title until a 
 test('failed turn invalidates the persisted baseline across reload and retains manual protection', async () => {
   for (const pausedByManualEdit of [false, true]) {
     const { turns, services, clock, writes, records, targets, target } = setup()
-    let page: Transcript = {context: {request: 'A', reply: 'Done'}, visibleDigest: 'A'}
+    let page: Transcript = {context: [{request: 'A', reply: 'Done'}], visibleDigest: 'A'}
     targets.read = async () => page
     turns.observe(event('working', 1))
     turns.observe(event('done', 2))
@@ -84,7 +84,7 @@ test('failed turn invalidates the persisted baseline across reload and retains m
       target.title = 'Personal'
       records.set('stable', {...records.get('stable')!, pausedByManualEdit})
     }
-    page = {context: {request: 'B', reply: ''}, visibleDigest: 'B'}
+    page = {context: [{request: 'B', reply: ''}], visibleDigest: 'B'}
     turns.observe(event('working', 3))
     turns.observe(event('done', 4, {mainAgent: {state: 'done', stateStartedAt: 4, outcome: 'failure'}}))
     turns.reset()
@@ -110,7 +110,7 @@ test('first completion overwrites, later manual edit pauses and paused records s
   await run(1)
   assert.deepEqual(writes, ['topic'])
   target.title = 'personal'
-  page.context.request = 'second'
+  page.context[0].request = 'second'
   await run(3)
   assert.deepEqual(records.get('stable'), { lastAppliedTitle: 'topic', pausedByManualEdit: true })
   await run(5)
@@ -130,17 +130,17 @@ test('new work cancels a running summary and the latest turn wins during cooldow
   turns.observe(event('working', 3))
   assert.ok(pendingSignal.aborted)
   release('stale')
-  services.summary = async input => input.request
+  services.summary = async input => input[0].request
   turns.observe(event('done', 4))
   await clock.advance(1200)
   turns.observe(event('working', 5))
   turns.observe(event('done', 6))
-  page.context.request = 'superseded'
+  page.context[0].request = 'superseded'
   await clock.advance(1200)
   assert.deepEqual(writes, ['topic'])
   turns.observe(event('working', 7))
   turns.observe(event('done', 8))
-  page.context.request = 'latest'
+  page.context[0].request = 'latest'
   await clock.advance(2000)
   assert.deepEqual(writes, ['topic', 'latest'])
 })
@@ -171,14 +171,14 @@ test('two pane identities resolving to one tab only write the latest candidate',
   let release!: (title: string) => void
   let oldSignal!: AbortSignal
   services.summary = async (input, signal) => {
-    if (input.request === 'latest') return 'latest'
+    if (input[0].request === 'latest') return 'latest'
     oldSignal = signal
     return new Promise(resolve => { release = resolve })
   }
   turns.observe(event('working', 1))
   turns.observe(event('done', 2))
   await clock.advance(1200)
-  page.context.request = 'latest'
+  page.context[0].request = 'latest'
   turns.observe(event('working', 3, { paneKey: 'replacement' }))
   turns.observe(event('done', 4, { paneKey: 'replacement' }))
   await clock.advance(1200)

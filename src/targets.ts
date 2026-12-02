@@ -110,21 +110,23 @@ export class CliTabRenamer implements TabRenamer {
     const lines = (await this.terminalLines(id, signal)).join('\n')
     const cleaned = clean(lines)
     const prompts = [...cleaned.matchAll(/^(?:[❯›>]\s+|(?:User|用户):\s*)(.+)$/gmi)]
-    const latest = prompts.at(-1)
-    return { localOnly: true, context: latest ? { request: latest[1], reply: '' } : undefined }
+    const context = prompts.slice(-6).map(match => ({ request: match[1], reply: '' }))
+    return { localOnly: true, context: context.length ? context : undefined }
   }
 
   async read(target: Target, event: Status, signal: AbortSignal): Promise<Transcript> {
     let transcript
     try {
-      transcript = await this.readSession(target.session, signal, true)
+      transcript = await this.sessionPage(target.session, 100, signal)
     } catch (error) {
       if (signal.aborted || target.kind !== 'terminal') throw error
       return this.weakRead(event.terminalId || target.destination, signal)
     }
     if (!transcript) return {}
-    if (transcript.working) return { working: true }
-    const { visible, entries } = transcript
+    if (transcript.state === 'working') return { working: true }
+    const { entries } = transcript
+    const visible = latestVisible(entries)
+    if (!visible.request && !visible.reply) return {}
     const visibleDigest = createHash('sha256').update(JSON.stringify(visible)).digest('hex')
     // Orca 1.4.284 supplies ordered entries without turn IDs or message timestamps.
     let trailingTools = false
@@ -136,7 +138,7 @@ export class CliTabRenamer implements TabRenamer {
         break
       }
     }
-    return { context: visible, visibleDigest, trailingTools }
+    return { context: recentTurns(entries, 6, 4).reverse(), visibleDigest, trailingTools }
   }
 
   private async sessionPage(session: string, limit: number, signal: AbortSignal) {
@@ -148,20 +150,7 @@ export class CliTabRenamer implements TabRenamer {
 
   async workspaceTurns(session: string, signal: AbortSignal) {
     const page = await this.sessionPage(session, 100, signal)
-    return recentTurns(page?.entries ?? [])
-  }
-
-  async readSession(session: string, signal: AbortSignal, completedOnly = false) {
-    for (const limit of [20, 100]) {
-      const page = await this.sessionPage(session, limit, signal)
-      if (!page) return
-      const working = page.state === 'working'
-      const visible = latestVisible(page.entries)
-      if (completedOnly && working) return { working, visible, entries: page.entries }
-      if (page.limited && !visible.request) continue
-      if (visible.request || visible.reply) return { working, visible, entries: page.entries }
-      return
-    }
+    return recentTurns(page?.entries ?? [], 3, 2)
   }
 
   async rename(target: Target, title: string, signal: AbortSignal) {

@@ -17,7 +17,7 @@ export const clock: Clock = {
 type Services = {
   targets: TabRenamer
   config(): Config
-  summary(input: Context, signal: AbortSignal, localOnly?: boolean): Promise<string | undefined>
+  summary(input: Context[], signal: AbortSignal, localOnly?: boolean): Promise<string | undefined>
   record(key: string): Promise<TitleRecord | undefined>
   save(key: string, record: TitleRecord): Promise<void>
   suggest(event: Status, title: string | undefined, signal: AbortSignal): Promise<void>
