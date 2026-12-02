@@ -15,7 +15,8 @@ Orca 插件：监听本机 Agent Tab（Chat 与单 pane Terminal）的对话生�
   - API Key 通过侧边栏控制面板写入 Orca `secrets`（OS Keyring），按 `provider + endpoint origin` 严格隔离，作用域切换时自动校验防误写。
   - 外发前自动清理 ANSI/TUI 装饰、过滤工具输出与常见凭据（PEM、Bearer、API Key、`SECRET/PASSWORD/TOKEN=...`）并截断至 4000 字符；Terminal 弱回退绝不外发给外部模型。
   - 日志仅记录固定阶段码，严禁输出对话正文、生成标题与密钥。
-- **自包含侧边栏控制面板**：兼容隔离与非隔离 frame，支持全局启停、OS Keyring 凭据配置/删除与单个暂停 Tab 恢复。
+- **手动触发工作区自动总结重命名**：通过侧边栏 **Workspace** 卡片或命令面板 `Auto-rename current workspace` 一键总结当前工作区并调用原生 `workspace.rename` 改名（纯手动按需触发，不做后台工作区自动监控）。
+- **自包含侧边栏控制面板**：兼容隔离与非隔离 frame，支持全局启停、直接配置模型/端点/OS Keyring 凭据、一键重命名当前工作区以及按单个 Tab 恢复手动暂停。
 
 ---
 
@@ -56,17 +57,18 @@ orca plugin install . --approve
 | `debounceMs` | `integer` | `1200` | 对话完成后的防抖等待时间（`250`–`10000` ms） |
 | `cliPath` | `string` | `""` | 自定义本机 `orca` CLI 绝对路径（留空时自动探测） |
 
-### 配置外部模型 API Key
+### 配置外部模型与 API Key
 
-1. 在 Orca 设置中将 `provider` 设为 `openai-compatible` / `anthropic` / `local-http`，填写合法的 `endpoint` 与 `model`。
-2. 打开右侧边栏的 **Auto-name** 面板。
-3. 在 **Model API Credential** 卡片中输入 API Key 并点击 **Save key**（密钥仅存于 OS Keyring，切换 `provider` 或 `endpoint` origin 后需重新配置）。
+1. 打开右侧边栏的 **Auto-name** 面板（或在 Settings → Plugins → **Auto-name agent tabs** 中配置）。
+2. 在 **Summary Model** 卡片中选择 `provider`（`openai-compatible` / `anthropic` / `local-http`），填写完整 `endpoint` 与 `model` 并点击 **Save model settings**。
+3. 在下方 **API key** 输入框粘贴密钥并点击 **Save key**（密钥仅存于 OS Keyring，切换 `provider` 或 `endpoint` origin 后需重新配置；`local-http` 可选不填 Key）。
 
 ### 命令与状态栏
 
 - 状态栏 **Auto-name** 项：显示运行状态或 CLI 降级建议，点击可快速切换启停。
 - 命令面板：
   - `Toggle automatic tab naming`：切换全局启停。
+  - `Auto-rename current workspace`：手动触发总结当前工作区并更新工作区名称（也可在侧边栏 **Workspace** 卡片点击 **Auto-rename**）。
   - `Resume automatic naming for a paused tab`：仅有一个暂停 Tab 时直接恢复；存在多个暂停 Tab 时请在 **Auto-name** 侧边栏面板中按单个 Tab 恢复。
 
 ---
@@ -86,7 +88,7 @@ npm run typecheck
 # 清单与权限校验
 npm run validate
 
-# 运行离线自动化测试（27 项，完全 Mock，不改动真实 Tab）
+# 运行离线自动化测试（34 项，完全 Mock，不改动真实 Tab）
 npm test
 ```
 
