@@ -1,5 +1,5 @@
 import { assert, mockHost, mountWorker, test } from 'orca/testing'
-import type { OrcaWorkerApi } from 'orca/worker'
+import type { JsonValue, OrcaWorkerApi } from 'orca/worker'
 import { activate, deactivate } from '../src/main.ts'
 import type { Cli } from '../src/targets.ts'
 
@@ -12,7 +12,7 @@ const page = { orcaSessionId: 'recent', state: 'working', entries: [
 ] }
 
 for (const provider of ['heuristic', 'openai-compatible']) {
-  test('workspace rename uses the latest scoped conversation with ' + provider, async () => {
+  test('workspace preview uses the latest scoped conversation with ' + provider, async () => {
     const reads: string[][] = [], writes: unknown[] = [], bodies: string[] = []
     const host = mockHost({ settings: { enabled: false, provider, endpoint: 'https://model.test/v1/chat', model: 'example' },
       secrets: { 'apiKey:openai-compatible:https://model.test': 'stored-key' }, results: {
@@ -36,9 +36,11 @@ for (const provider of ['heuristic', 'openai-compatible']) {
       assert.deepEqual(await worker.request('workspace.status'), { workspaceId, branch: 'main', displayName: 'Original' })
       assert.equal(reads.length, 0)
       const name = provider === 'heuristic' ? 'fix parser' : 'Parser repair'
-      assert.deepEqual(await worker.request('workspace.rename'), { renamed: true, name })
+      assert.deepEqual(await worker.request('workspace.preview'), {
+        ok: true, workspaceId, currentName: 'Original', suggestedName: name, unchanged: false
+      })
       assert.deepEqual(reads, [['agent', 'list', '--worktree', workspaceId], ['agent', 'read', 'orca_session_id:recent', '--limit', '20']])
-      assert.deepEqual(writes, [{ workspaceId, name }])
+      assert.deepEqual(writes, [])
       assert.equal(bodies.length, provider === 'heuristic' ? 0 : 1)
       assert.ok(bodies.every(body => body.includes('[redacted]') && body.includes('example') && !/private-value|Old topic|stored-key/.test(body)))
       assert.ok(!/Original|parser|stored-key|private-value/i.test(worker.logs.join(' ')))
@@ -46,6 +48,27 @@ for (const provider of ['heuristic', 'openai-compatible']) {
     } finally { await worker.deactivate() }
   })
 }
+
+test('workspace apply validates and normalizes the title for the requested workspace', async () => {
+  const writes: unknown[] = []
+  const host = mockHost({ settings: { enabled: false, maxTitleLength: 8 }, results: {
+    'statusBar.update': { ok: true },
+    'workspace.readContext': { workspaceId: 'other', displayName: 'New name', branch: 'main', terminals: [] },
+    'workspace.rename': (input: { name: string }) => { writes.push(input); return { name: input.name } }
+  } })
+  const worker = await mountWorker({ default: activate, deactivate }, { host })
+  try {
+    const invalidInputs: JsonValue[] = [null, {}, { workspaceId, name: 42 }, { workspaceId: ' ', name: 'New name' }]
+    for (const input of invalidInputs)
+      await assert.rejects(worker.request('workspace.apply', input), (error: unknown) =>
+        !!error && typeof error === 'object' && 'code' in error && error.code === 'invalid_params')
+    assert.deepEqual(await worker.request('workspace.apply', { workspaceId, name: '  ' }),
+      { renamed: false, reason: 'empty_title' })
+    assert.deepEqual(await worker.request('workspace.apply', { workspaceId, name: '  New\nname edited  ' }),
+      { renamed: true, name: 'New name' })
+    assert.deepEqual(writes, [{ workspaceId, name: 'New name' }])
+  } finally { await worker.deactivate() }
+})
 
 test('manual workspace command and RPC share a lock and keep fallback titles local', async () => {
   let focused = true, displayName = 'Original', subject = 'Parser migration', fetches = 0

@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="zh-CN">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -40,7 +40,7 @@
         padding: 0;
         background: var(--bg);
         color: var(--fg);
-        font-family: var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+        font-family: var(--orca-font-sans, -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif);
         font-size: 13px;
         line-height: 1.45;
       }
@@ -102,8 +102,7 @@
         margin: 0;
         font-size: 12px;
         font-weight: 600;
-        text-transform: uppercase;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.02em;
         color: var(--fg-muted);
       }
 
@@ -122,6 +121,9 @@
         font-weight: 500;
         border: 1px solid var(--border);
         white-space: nowrap;
+        max-width: 180px;
+        overflow: hidden;
+        text-overflow: ellipsis;
       }
 
       .badge-neutral {
@@ -147,6 +149,12 @@
         gap: 4px;
       }
 
+      .field-grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 8px;
+      }
+
       .field-label {
         font-size: 12px;
         color: var(--fg-muted);
@@ -170,10 +178,18 @@
         color: var(--fg-muted);
       }
 
-      .secret-controls {
+      .secret-controls,
+      .preview-box {
         display: flex;
         flex-direction: column;
         gap: 8px;
+      }
+
+      .preview-box {
+        padding: 9px;
+        border-radius: 6px;
+        border: 1px solid color-mix(in srgb, var(--accent) 40%, var(--border));
+        background: var(--bg);
       }
 
       .input,
@@ -219,6 +235,7 @@
         font-weight: 500;
         font-family: inherit;
         cursor: pointer;
+        white-space: nowrap;
         transition: background-color 0.12s ease, opacity 0.12s ease;
       }
 
@@ -315,6 +332,25 @@
         border-color: color-mix(in srgb, var(--success) 40%, transparent);
       }
 
+      details.more-settings > summary {
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 600;
+        color: var(--fg-muted);
+        list-style: none;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+      }
+
+      details.more-settings > summary::-webkit-details-marker {
+        display: none;
+      }
+
+      details.more-settings[open] > summary {
+        margin-bottom: 10px;
+      }
+
       .sr-only {
         position: absolute;
         width: 1px;
@@ -332,16 +368,12 @@
     <main class="panel">
       <header class="header">
         <div class="header-main">
-          <h1 class="title">Auto-name</h1>
-          <span id="status-badge" class="badge badge-neutral">Loading…</span>
+          <h1 id="app-title" class="title">自动命名</h1>
+          <span id="status-badge" class="badge badge-neutral">加载中…</span>
         </div>
         <div class="header-actions">
-          <button id="refresh-btn" class="btn btn-ghost" type="button" title="Refresh status">
-            Refresh
-          </button>
-          <button id="toggle-btn" class="btn btn-primary" type="button" disabled>
-            Enable
-          </button>
+          <button id="refresh-btn" class="btn btn-ghost" type="button">刷新</button>
+          <button id="toggle-btn" class="btn btn-primary" type="button" disabled>启用</button>
         </div>
       </header>
 
@@ -349,30 +381,46 @@
 
       <section class="card" aria-labelledby="workspace-heading">
         <div class="card-head">
-          <h2 id="workspace-heading" class="card-title">Workspace</h2>
+          <h2 id="workspace-heading" class="card-title">当前工作区</h2>
           <span id="workspace-branch" class="badge badge-neutral" hidden>—</span>
         </div>
         <div class="field-row">
-          <span id="workspace-name" class="paused-label">No active workspace</span>
-          <button id="rename-workspace-btn" class="btn btn-primary" type="button" disabled>
-            Auto-rename
+          <span id="workspace-name" class="paused-label">无活动工作区</span>
+          <button id="preview-workspace-btn" class="btn btn-primary" type="button" disabled>
+            总结建议名
           </button>
         </div>
-        <p class="hint">
-          Summarize the current workspace on demand using your configured model or local heuristic.
+        <div id="workspace-preview" class="preview-box" hidden>
+          <label id="workspace-preview-label" class="field-label" for="workspace-preview-input">
+            建议名称（可编辑后确认）
+          </label>
+          <input
+            id="workspace-preview-input"
+            class="input"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+          />
+          <div class="form-actions">
+            <button id="apply-workspace-btn" class="btn btn-primary" type="button">确认修改</button>
+            <button id="cancel-workspace-btn" class="btn btn-ghost" type="button">取消</button>
+          </div>
+        </div>
+        <p id="workspace-hint" class="hint">
+          手动触发总结当前工作区名称，先预览确认后再修改。
         </p>
       </section>
 
       <section class="card" aria-labelledby="model-heading">
         <div class="card-head">
-          <h2 id="model-heading" class="card-title">Summary Model</h2>
+          <h2 id="model-heading" class="card-title">摘要模型与凭据</h2>
           <span id="cred-badge" class="badge badge-neutral">—</span>
         </div>
 
         <div class="field">
-          <label class="field-label" for="provider-select">Summary provider</label>
+          <label id="provider-label" class="field-label" for="provider-select">摘要引擎</label>
           <select id="provider-select" class="select" disabled>
-            <option value="heuristic">heuristic (Local, no API)</option>
+            <option value="heuristic" id="opt-heuristic">heuristic（本地规则，无需 API）</option>
             <option value="openai-compatible">openai-compatible</option>
             <option value="anthropic">anthropic</option>
             <option value="local-http">local-http</option>
@@ -381,7 +429,7 @@
 
         <div id="remote-fields" class="secret-controls">
           <div class="field">
-            <label class="field-label" for="endpoint-input">Full model API endpoint</label>
+            <label id="endpoint-label" class="field-label" for="endpoint-input">完整模型 API 地址</label>
             <input
               id="endpoint-input"
               class="input mono"
@@ -394,7 +442,7 @@
           </div>
 
           <div class="field">
-            <label class="field-label" for="model-input">Model name</label>
+            <label id="model-label" class="field-label" for="model-input">模型名称</label>
             <input
               id="model-input"
               class="input mono"
@@ -409,80 +457,357 @@
 
         <div class="form-actions">
           <button id="save-model-btn" class="btn btn-primary" type="button" disabled>
-            Save model settings
+            保存模型设置
           </button>
         </div>
 
         <div class="divider"></div>
 
         <div class="field-row">
-          <span class="field-label">API key</span>
+          <span id="apikey-label" class="field-label">API 密钥</span>
           <span id="protection-value" class="mono hint">—</span>
         </div>
 
         <p id="cred-hint" class="hint"></p>
 
-        <div class="secret-controls" role="group" aria-label="Model API credential">
-          <label class="sr-only" for="secret-input">API key</label>
+        <div class="secret-controls" role="group" aria-labelledby="apikey-label">
+          <label class="sr-only" for="secret-input">API Key</label>
           <input
             id="secret-input"
             class="input"
             type="password"
-            placeholder="Paste API key (stored in OS keyring)"
+            placeholder="粘贴 API Key（加密存于系统钥匙串）"
             autocomplete="new-password"
             spellcheck="false"
             disabled
           />
           <div class="form-actions">
             <button id="save-secret-btn" class="btn btn-primary" type="button" disabled>
-              Save key
+              保存密钥
             </button>
             <button id="delete-secret-btn" class="btn btn-danger" type="button" disabled>
-              Remove
+              移除密钥
             </button>
           </div>
         </div>
       </section>
 
+      <section class="card">
+        <details class="more-settings">
+          <summary id="more-settings-summary">更多命名设置</summary>
+          <div class="secret-controls">
+            <div class="field">
+              <label id="language-label" class="field-label" for="language-select">标题语言</label>
+              <select id="language-select" class="select" disabled>
+                <option value="auto" id="opt-lang-auto">跟随对话语言（auto）</option>
+                <option value="zh" id="opt-lang-zh">简体中文（zh）</option>
+                <option value="en" id="opt-lang-en">English（en）</option>
+              </select>
+            </div>
+            <div class="field-grid">
+              <div class="field">
+                <label id="max-len-label" class="field-label" for="max-len-input">最大标题长度</label>
+                <input id="max-len-input" class="input mono" type="number" min="8" max="80" disabled />
+              </div>
+              <div class="field">
+                <label id="debounce-label" class="field-label" for="debounce-input">防抖延迟 (ms)</label>
+                <input id="debounce-input" class="input mono" type="number" min="250" max="10000" disabled />
+              </div>
+            </div>
+            <div class="field">
+              <label id="cli-path-label" class="field-label" for="cli-path-input">Orca CLI 绝对路径（可选）</label>
+              <input id="cli-path-input" class="input mono" type="text" autocomplete="off" spellcheck="false" disabled />
+            </div>
+            <div class="form-actions">
+              <button id="save-prefs-btn" class="btn btn-primary" type="button" disabled>
+                保存设置
+              </button>
+            </div>
+          </div>
+        </details>
+      </section>
+
       <section class="card" aria-labelledby="paused-heading">
         <div class="card-head">
-          <h2 id="paused-heading" class="card-title">Paused Tabs</h2>
+          <h2 id="paused-heading" class="card-title">已暂停的标签页</h2>
           <span id="paused-count" class="badge badge-neutral">0</span>
         </div>
-        <p class="hint">
-          Tabs you rename manually are paused automatically. Resume individual tabs below.
+        <p id="paused-hint" class="hint">
+          手动重命名过的标签页会自动暂停，可在下方按单个标签恢复。
         </p>
         <ul id="paused-list" class="paused-list"></ul>
-        <p id="paused-empty" class="empty" hidden>No paused tabs.</p>
+        <p id="paused-empty" class="empty" hidden>暂无暂停的标签页。</p>
       </section>
     </main>
 
     <script>
       (() => {
+        const dict = {
+          zh: {
+            appTitle: '自动命名',
+            loading: '加载中…',
+            enabled: '已启用',
+            paused: '已暂停',
+            enable: '启用',
+            pause: '暂停',
+            refresh: '刷新',
+            workspaceHeading: '当前工作区',
+            noWorkspace: '无活动工作区',
+            suggestWorkspace: '总结建议名',
+            previewLabel: '建议名称（可编辑后确认）',
+            confirmRename: '确认修改',
+            cancel: '取消',
+            workspaceHint: '手动触发总结当前工作区名称，先预览确认后再修改。',
+            workspaceRenamed: name => '工作区已重命名为：' + name,
+            workspaceUnchanged: '当前工作区名称已是最新，无需修改。',
+            workspacePreviewEmpty: '未能从当前工作区提取出有效主题。',
+            workspaceNameEmpty: '请输入非空的工作区名称。',
+            workspaceRenameFailed: '重命名工作区失败。',
+            workspacePreviewFailed: '生成工作区建议名失败。',
+            modelHeading: '摘要模型与凭据',
+            providerLabel: '摘要引擎',
+            optHeuristic: 'heuristic（本地规则，无需 API）',
+            endpointLabel: '完整模型 API 地址',
+            modelLabel: '模型名称',
+            saveModel: '保存模型设置',
+            modelSaved: '模型设置已保存。',
+            modelSaveFailed: '保存模型设置失败。',
+            invalidEndpoint: '请输入有效的完整 http(s) 接口地址。',
+            invalidProtocol: '接口地址必须以 http:// 或 https:// 开头。',
+            emptyModel: '请输入模型名称。',
+            apiKeyLabel: 'API 密钥',
+            keyring: '系统钥匙串',
+            keyringUnavailable: '不可用',
+            secretPlaceholder: '粘贴 API Key（加密存于系统钥匙串）',
+            saveKey: '保存密钥',
+            removeKey: '移除密钥',
+            badgeUnsaved: '未保存更改',
+            badgeLocalOnly: '仅本地',
+            badgeEndpointReq: '需填写地址',
+            badgeKeystoreOff: '钥匙串不可用',
+            badgeConfigured: '已配置',
+            badgeOptional: '可选',
+            badgeNotSet: '未设置',
+            hintUnsaved: '请先保存上方模型设置，再为新接口保存 API 密钥。',
+            hintLocalOnly: 'heuristic 模式在本地运行，无需配置 API 密钥。',
+            hintEndpointReq: '请先在上方填写有效的 http(s) 地址并保存。',
+            hintKeystoreOff: '系统钥匙串不可用，外部模型请求将自动回退到本地 heuristic 模式。',
+            hintConfigured: '当前引擎与接口源已在系统钥匙串中保存 API 密钥。',
+            hintOptional: 'local-http 模式下 API 密钥可选；若本地服务需要鉴权可在此保存。',
+            hintNotSet: '输入 API 密钥以启用该接口的外部模型摘要。',
+            saveScopeFirst: '请先保存有效的摘要引擎与接口地址。',
+            enterApiKey: '请输入非空的 API 密钥。',
+            keySaved: 'API 密钥已保存至系统钥匙串。',
+            keySaveFailed: '保存 API 密钥失败。',
+            keyRemoved: 'API 密钥已移除。',
+            keyRemoveFailed: '移除 API 密钥失败。',
+            scopeConflict: '摘要引擎或接口地址已变更，已刷新当前作用域，请重试。',
+            moreSettings: '更多命名设置',
+            languageLabel: '标题语言',
+            optLangAuto: '跟随对话语言（auto）',
+            optLangZh: '简体中文（zh）',
+            optLangEn: 'English（en）',
+            maxLenLabel: '最大标题长度 (8–80)',
+            debounceLabel: '防抖延迟 (ms)',
+            cliPathLabel: 'Orca CLI 绝对路径（留空自动探测）',
+            cliPathPlaceholder: '留空自动探测本机 Orca CLI',
+            savePrefs: '保存设置',
+            prefsSaved: '命名设置已保存。',
+            prefsSaveFailed: '保存命名设置失败。',
+            invalidMaxLen: '最大标题长度需在 8 到 80 之间。',
+            invalidDebounce: '防抖延迟需在 250 到 10000 毫秒之间。',
+            pausedHeading: '已暂停的标签页',
+            pausedHint: '手动重命名过的标签页会自动暂停，可在下方按单个标签恢复。',
+            pausedEmpty: '暂无暂停的标签页。',
+            kindChat: '对话',
+            kindTerminal: '终端',
+            resume: '恢复',
+            resumedOk: '已恢复，该标签页将在下次对话完成后自动命名。',
+            resumeFailed: '恢复标签页失败。',
+            toggleFailed: '切换自动命名开关失败。',
+            loadFailed: '加载插件状态失败。',
+            frameUnavailable: 'Orca 面板接口不可用。'
+          },
+          en: {
+            appTitle: 'Auto-name',
+            loading: 'Loading…',
+            enabled: 'Enabled',
+            paused: 'Paused',
+            enable: 'Enable',
+            pause: 'Pause',
+            refresh: 'Refresh',
+            workspaceHeading: 'Workspace',
+            noWorkspace: 'No active workspace',
+            suggestWorkspace: 'Suggest name',
+            previewLabel: 'Suggested name (edit before applying)',
+            confirmRename: 'Apply rename',
+            cancel: 'Cancel',
+            workspaceHint: 'Summarize the current workspace on demand and confirm before renaming.',
+            workspaceRenamed: name => 'Workspace renamed to: ' + name,
+            workspaceUnchanged: 'Workspace name is already up to date.',
+            workspacePreviewEmpty: 'Could not extract a topic from the current workspace.',
+            workspaceNameEmpty: 'Enter a non-empty workspace name.',
+            workspaceRenameFailed: 'Failed to rename workspace.',
+            workspacePreviewFailed: 'Failed to generate workspace suggestion.',
+            modelHeading: 'Summary Model & Credential',
+            providerLabel: 'Summary provider',
+            optHeuristic: 'heuristic (Local, no API)',
+            endpointLabel: 'Full model API endpoint',
+            modelLabel: 'Model name',
+            saveModel: 'Save model settings',
+            modelSaved: 'Model settings saved.',
+            modelSaveFailed: 'Failed to save model settings.',
+            invalidEndpoint: 'Enter a valid full http(s) endpoint URL.',
+            invalidProtocol: 'Endpoint URL must start with http:// or https://.',
+            emptyModel: 'Enter a model name.',
+            apiKeyLabel: 'API key',
+            keyring: 'OS keyring',
+            keyringUnavailable: 'Unavailable',
+            secretPlaceholder: 'Paste API key (stored in OS keyring)',
+            saveKey: 'Save key',
+            removeKey: 'Remove',
+            badgeUnsaved: 'Unsaved changes',
+            badgeLocalOnly: 'Local only',
+            badgeEndpointReq: 'Endpoint required',
+            badgeKeystoreOff: 'Keystore unavailable',
+            badgeConfigured: 'Configured',
+            badgeOptional: 'Optional',
+            badgeNotSet: 'Not set',
+            hintUnsaved: 'Save model settings first so the API key binds to the updated endpoint.',
+            hintLocalOnly: 'Heuristic mode runs locally and does not require an API key.',
+            hintEndpointReq: 'Enter a valid http(s) endpoint above and save first.',
+            hintKeystoreOff: 'OS keyring is unavailable; external model requests fall back to local heuristic.',
+            hintConfigured: 'An API key is stored in the OS keyring for this provider and endpoint origin.',
+            hintOptional: 'API key is optional for local-http; save one if your local server requires auth.',
+            hintNotSet: 'Enter an API key to enable external summarization for this endpoint.',
+            saveScopeFirst: 'Save a valid provider and endpoint first.',
+            enterApiKey: 'Enter a non-empty API key.',
+            keySaved: 'API key saved to OS keyring.',
+            keySaveFailed: 'Failed to save API key.',
+            keyRemoved: 'API key removed.',
+            keyRemoveFailed: 'Failed to remove API key.',
+            scopeConflict: 'Provider or endpoint changed. Reloaded current scope; please retry.',
+            moreSettings: 'More settings',
+            languageLabel: 'Title language',
+            optLangAuto: 'Match conversation (auto)',
+            optLangZh: 'Simplified Chinese (zh)',
+            optLangEn: 'English (en)',
+            maxLenLabel: 'Max title length (8–80)',
+            debounceLabel: 'Debounce delay (ms)',
+            cliPathLabel: 'Orca CLI absolute path (optional)',
+            cliPathPlaceholder: 'Leave blank to auto-detect',
+            savePrefs: 'Save settings',
+            prefsSaved: 'Settings saved.',
+            prefsSaveFailed: 'Failed to save settings.',
+            invalidMaxLen: 'Max title length must be between 8 and 80.',
+            invalidDebounce: 'Debounce delay must be between 250 and 10000 ms.',
+            pausedHeading: 'Paused Tabs',
+            pausedHint: 'Tabs you rename manually are paused automatically. Resume individual tabs below.',
+            pausedEmpty: 'No paused tabs.',
+            kindChat: 'Chat',
+            kindTerminal: 'Terminal',
+            resume: 'Resume',
+            resumedOk: 'Tab will auto-name again on the next completed turn.',
+            resumeFailed: 'Failed to resume tab.',
+            toggleFailed: 'Could not update automatic naming state.',
+            loadFailed: 'Failed to load plugin status.',
+            frameUnavailable: 'Orca frame API is unavailable.'
+          }
+        }
+
+        const rawLocale = (window.orca && window.orca.locale) || navigator.language || 'en'
+        const lang = String(rawLocale).toLowerCase().startsWith('zh') ? 'zh' : 'en'
+        const t = dict[lang]
+        document.documentElement.lang = lang === 'zh' ? 'zh-CN' : 'en'
+
+        const appTitle = document.getElementById('app-title')
         const statusBadge = document.getElementById('status-badge')
         const toggleBtn = document.getElementById('toggle-btn')
         const refreshBtn = document.getElementById('refresh-btn')
         const feedbackEl = document.getElementById('feedback')
 
+        const workspaceHeading = document.getElementById('workspace-heading')
         const workspaceBranch = document.getElementById('workspace-branch')
         const workspaceName = document.getElementById('workspace-name')
-        const renameWorkspaceBtn = document.getElementById('rename-workspace-btn')
+        const previewWorkspaceBtn = document.getElementById('preview-workspace-btn')
+        const workspacePreviewBox = document.getElementById('workspace-preview')
+        const workspacePreviewLabel = document.getElementById('workspace-preview-label')
+        const workspacePreviewInput = document.getElementById('workspace-preview-input')
+        const applyWorkspaceBtn = document.getElementById('apply-workspace-btn')
+        const cancelWorkspaceBtn = document.getElementById('cancel-workspace-btn')
+        const workspaceHint = document.getElementById('workspace-hint')
 
+        const modelHeading = document.getElementById('model-heading')
         const credBadge = document.getElementById('cred-badge')
+        const providerLabel = document.getElementById('provider-label')
+        const optHeuristic = document.getElementById('opt-heuristic')
         const providerSelect = document.getElementById('provider-select')
         const remoteFields = document.getElementById('remote-fields')
+        const endpointLabel = document.getElementById('endpoint-label')
         const endpointInput = document.getElementById('endpoint-input')
+        const modelLabel = document.getElementById('model-label')
         const modelInput = document.getElementById('model-input')
         const saveModelBtn = document.getElementById('save-model-btn')
+        const apiKeyLabel = document.getElementById('apikey-label')
         const protectionValue = document.getElementById('protection-value')
         const credHint = document.getElementById('cred-hint')
         const secretInput = document.getElementById('secret-input')
         const saveSecretBtn = document.getElementById('save-secret-btn')
         const deleteSecretBtn = document.getElementById('delete-secret-btn')
 
+        const moreSettingsSummary = document.getElementById('more-settings-summary')
+        const languageLabel = document.getElementById('language-label')
+        const languageSelect = document.getElementById('language-select')
+        const optLangAuto = document.getElementById('opt-lang-auto')
+        const optLangZh = document.getElementById('opt-lang-zh')
+        const optLangEn = document.getElementById('opt-lang-en')
+        const maxLenLabel = document.getElementById('max-len-label')
+        const maxLenInput = document.getElementById('max-len-input')
+        const debounceLabel = document.getElementById('debounce-label')
+        const debounceInput = document.getElementById('debounce-input')
+        const cliPathLabel = document.getElementById('cli-path-label')
+        const cliPathInput = document.getElementById('cli-path-input')
+        const savePrefsBtn = document.getElementById('save-prefs-btn')
+
+        const pausedHeading = document.getElementById('paused-heading')
+        const pausedHint = document.getElementById('paused-hint')
         const pausedCount = document.getElementById('paused-count')
         const pausedList = document.getElementById('paused-list')
         const pausedEmpty = document.getElementById('paused-empty')
+
+        // Apply static localized labels once
+        appTitle.textContent = t.appTitle
+        statusBadge.textContent = t.loading
+        refreshBtn.textContent = t.refresh
+        workspaceHeading.textContent = t.workspaceHeading
+        previewWorkspaceBtn.textContent = t.suggestWorkspace
+        workspacePreviewLabel.textContent = t.previewLabel
+        applyWorkspaceBtn.textContent = t.confirmRename
+        cancelWorkspaceBtn.textContent = t.cancel
+        workspaceHint.textContent = t.workspaceHint
+        modelHeading.textContent = t.modelHeading
+        providerLabel.textContent = t.providerLabel
+        optHeuristic.textContent = t.optHeuristic
+        endpointLabel.textContent = t.endpointLabel
+        modelLabel.textContent = t.modelLabel
+        saveModelBtn.textContent = t.saveModel
+        apiKeyLabel.textContent = t.apiKeyLabel
+        secretInput.placeholder = t.secretPlaceholder
+        saveSecretBtn.textContent = t.saveKey
+        deleteSecretBtn.textContent = t.removeKey
+        moreSettingsSummary.textContent = t.moreSettings
+        languageLabel.textContent = t.languageLabel
+        optLangAuto.textContent = t.optLangAuto
+        optLangZh.textContent = t.optLangZh
+        optLangEn.textContent = t.optLangEn
+        maxLenLabel.textContent = t.maxLenLabel
+        debounceLabel.textContent = t.debounceLabel
+        cliPathLabel.textContent = t.cliPathLabel
+        cliPathInput.placeholder = t.cliPathPlaceholder
+        savePrefsBtn.textContent = t.savePrefs
+        pausedHeading.textContent = t.pausedHeading
+        pausedHint.textContent = t.pausedHint
+        pausedEmpty.textContent = t.pausedEmpty
 
         const placeholders = {
           'openai-compatible': {
@@ -505,6 +830,10 @@
           provider: 'heuristic',
           endpoint: '',
           model: '',
+          language: 'auto',
+          maxTitleLength: 32,
+          debounceMs: 1200,
+          cliPath: '',
           workspace: null,
           secretStatus: null,
           paused: []
@@ -514,8 +843,16 @@
           endpoint: '',
           model: ''
         }
+        let prefsDraft = {
+          language: 'auto',
+          maxTitleLength: '32',
+          debounceMs: '1200',
+          cliPath: ''
+        }
+        let workspacePreview = null // { workspaceId, suggestedName }
         let currentScopeKey = null
         let modelDirty = false
+        let prefsDirty = false
         let mutating = false
         let refreshing = false
         let refreshGen = 0
@@ -545,16 +882,29 @@
           )
         }
 
+        function hasPrefsChanges() {
+          return (
+            prefsDraft.language !== state.language ||
+            String(prefsDraft.maxTitleLength).trim() !== String(state.maxTitleLength) ||
+            String(prefsDraft.debounceMs).trim() !== String(state.debounceMs) ||
+            prefsDraft.cliPath.trim() !== state.cliPath
+          )
+        }
+
         function render() {
           const locked = isBusy() || !state.loaded
           toggleBtn.disabled = locked
           refreshBtn.disabled = isBusy()
           providerSelect.disabled = locked
+          languageSelect.disabled = locked
+          maxLenInput.disabled = locked
+          debounceInput.disabled = locked
+          cliPathInput.disabled = locked
 
           if (!state.loaded) return
 
-          setBadge(statusBadge, state.enabled ? 'Enabled' : 'Paused', state.enabled ? 'success' : 'warning')
-          toggleBtn.textContent = state.enabled ? 'Pause' : 'Enable'
+          setBadge(statusBadge, state.enabled ? t.enabled : t.paused, state.enabled ? 'success' : 'warning')
+          toggleBtn.textContent = state.enabled ? t.pause : t.enable
 
           const ws = state.workspace
           if (ws && ws.workspaceId) {
@@ -566,13 +916,20 @@
             } else {
               workspaceBranch.hidden = true
             }
-            renameWorkspaceBtn.disabled = locked
+            previewWorkspaceBtn.disabled = locked
           } else {
-            workspaceName.textContent = 'No active workspace'
+            workspaceName.textContent = t.noWorkspace
             workspaceName.title = ''
             workspaceBranch.hidden = true
-            renameWorkspaceBtn.disabled = true
+            previewWorkspaceBtn.disabled = true
           }
+
+          const hasValidPreview =
+            workspacePreview && ws && ws.workspaceId && workspacePreview.workspaceId === ws.workspaceId
+          workspacePreviewBox.hidden = !hasValidPreview
+          workspacePreviewInput.disabled = locked || !hasValidPreview
+          applyWorkspaceBtn.disabled = locked || !hasValidPreview
+          cancelWorkspaceBtn.disabled = locked || !hasValidPreview
 
           const draftIsHeuristic = draft.provider === 'heuristic'
           remoteFields.hidden = draftIsHeuristic
@@ -583,8 +940,10 @@
           modelInput.placeholder = hintPair.model
           saveModelBtn.disabled = locked || !hasModelChanges()
 
+          savePrefsBtn.disabled = locked || !hasPrefsChanges()
+
           const status = state.secretStatus || {}
-          protectionValue.textContent = status.protection === 'os-keyring' ? 'OS keyring' : 'Unavailable'
+          protectionValue.textContent = status.protection === 'os-keyring' ? t.keyring : t.keyringUnavailable
 
           const savedIsHeuristic = state.provider === 'heuristic'
           const hasScope = Boolean(status.secretKey)
@@ -592,26 +951,26 @@
           const scopeUnsaved = draft.provider !== state.provider || draft.endpoint.trim() !== state.endpoint
 
           if (scopeUnsaved) {
-            setBadge(credBadge, 'Unsaved changes', 'warning')
-            credHint.textContent = 'Save model settings first so the API key binds to the updated provider and endpoint.'
+            setBadge(credBadge, t.badgeUnsaved, 'warning')
+            credHint.textContent = t.hintUnsaved
           } else if (savedIsHeuristic) {
-            setBadge(credBadge, 'Local only', 'neutral')
-            credHint.textContent = 'Heuristic mode runs locally and does not require an API key.'
+            setBadge(credBadge, t.badgeLocalOnly, 'neutral')
+            credHint.textContent = t.hintLocalOnly
           } else if (!hasScope) {
-            setBadge(credBadge, 'Endpoint required', 'warning')
-            credHint.textContent = 'Enter a valid http(s) endpoint above and save before storing an API key.'
+            setBadge(credBadge, t.badgeEndpointReq, 'warning')
+            credHint.textContent = t.hintEndpointReq
           } else if (!keyringReady) {
-            setBadge(credBadge, 'Keystore unavailable', 'warning')
-            credHint.textContent = 'OS keyring is unavailable; external model requests fall back to local heuristic mode.'
+            setBadge(credBadge, t.badgeKeystoreOff, 'warning')
+            credHint.textContent = t.hintKeystoreOff
           } else if (status.configured) {
-            setBadge(credBadge, 'Configured', 'success')
-            credHint.textContent = 'An API key is stored in the OS keyring for this provider and endpoint origin.'
+            setBadge(credBadge, t.badgeConfigured, 'success')
+            credHint.textContent = t.hintConfigured
           } else if (state.provider === 'local-http') {
-            setBadge(credBadge, 'Optional', 'neutral')
-            credHint.textContent = 'API key is optional for local-http; save one if your local server requires auth.'
+            setBadge(credBadge, t.badgeOptional, 'neutral')
+            credHint.textContent = t.hintOptional
           } else {
-            setBadge(credBadge, 'Not set', 'warning')
-            credHint.textContent = 'Enter an API key to enable external summarization for this endpoint.'
+            setBadge(credBadge, t.badgeNotSet, 'warning')
+            credHint.textContent = t.hintNotSet
           }
 
           const canWriteKey = !locked && !scopeUnsaved && !savedIsHeuristic && hasScope && keyringReady
@@ -633,7 +992,7 @@
 
             const kindBadge = document.createElement('span')
             kindBadge.className = 'badge badge-neutral'
-            kindBadge.textContent = item.kind === 'chat' ? 'Chat' : 'Terminal'
+            kindBadge.textContent = item.kind === 'chat' ? t.kindChat : t.kindTerminal
 
             const label = document.createElement('span')
             label.className = 'paused-label'
@@ -645,15 +1004,15 @@
             const btn = document.createElement('button')
             btn.type = 'button'
             btn.className = 'btn'
-            btn.textContent = 'Resume'
+            btn.textContent = t.resume
             btn.disabled = locked
             btn.addEventListener('click', () => {
               void runMutation(async () => {
                 const result = await window.orca.plugin.request('targets.resume', { key: item.key })
                 if (result && result.resumed) {
-                  showFeedback('Tab will auto-name again on the next completed turn.', 'success')
+                  showFeedback(t.resumedOk, 'success')
                 }
-              }, 'Failed to resume tab.')
+              }, t.resumeFailed)
             })
 
             li.append(info, btn)
@@ -661,22 +1020,36 @@
           }
         }
 
-        function syncDraftFromState(force = false) {
-          if (!force && modelDirty) return
-          draft = {
-            provider: state.provider,
-            endpoint: state.endpoint,
-            model: state.model
+        function syncDraftsFromState(force = false) {
+          if (force || !modelDirty) {
+            draft = {
+              provider: state.provider,
+              endpoint: state.endpoint,
+              model: state.model
+            }
+            providerSelect.value = draft.provider
+            endpointInput.value = draft.endpoint
+            modelInput.value = draft.model
+            modelDirty = false
           }
-          providerSelect.value = draft.provider
-          endpointInput.value = draft.endpoint
-          modelInput.value = draft.model
-          modelDirty = false
+          if (force || !prefsDirty) {
+            prefsDraft = {
+              language: state.language,
+              maxTitleLength: String(state.maxTitleLength),
+              debounceMs: String(state.debounceMs),
+              cliPath: state.cliPath
+            }
+            languageSelect.value = prefsDraft.language
+            maxLenInput.value = prefsDraft.maxTitleLength
+            debounceInput.value = prefsDraft.debounceMs
+            cliPathInput.value = prefsDraft.cliPath
+            prefsDirty = false
+          }
         }
 
         async function refresh(forceSyncDraft = false) {
           if (!window.orca) {
-            showFeedback('Orca frame API is unavailable.', 'error')
+            showFeedback(t.frameUnavailable, 'error')
             return
           }
           const gen = ++refreshGen
@@ -695,20 +1068,29 @@
               secretInput.value = ''
               currentScopeKey = nextScopeKey
             }
+            const nextWorkspace = workspace && workspace.workspaceId ? workspace : null
+            if (workspacePreview && (!nextWorkspace || workspacePreview.workspaceId !== nextWorkspace.workspaceId)) {
+              workspacePreview = null
+              workspacePreviewInput.value = ''
+            }
             state = {
               loaded: true,
               enabled: settings.enabled !== false,
               provider: typeof settings.provider === 'string' ? settings.provider : 'heuristic',
               endpoint: typeof settings.endpoint === 'string' ? settings.endpoint : '',
               model: typeof settings.model === 'string' ? settings.model : '',
-              workspace: workspace && workspace.workspaceId ? workspace : null,
+              language: typeof settings.language === 'string' ? settings.language : 'auto',
+              maxTitleLength: typeof settings.maxTitleLength === 'number' ? settings.maxTitleLength : 32,
+              debounceMs: typeof settings.debounceMs === 'number' ? settings.debounceMs : 1200,
+              cliPath: typeof settings.cliPath === 'string' ? settings.cliPath : '',
+              workspace: nextWorkspace,
               secretStatus,
               paused: Array.isArray(paused) ? paused : []
             }
-            syncDraftFromState(forceSyncDraft)
+            syncDraftsFromState(forceSyncDraft)
           } catch {
             if (gen !== refreshGen) return
-            showFeedback('Failed to load plugin status.', 'error')
+            showFeedback(t.loadFailed, 'error')
           } finally {
             if (gen === refreshGen) {
               refreshing = false
@@ -727,7 +1109,7 @@
           } catch (err) {
             if (err && err.code === 'conflict') {
               secretInput.value = ''
-              showFeedback('Provider or endpoint changed. Reloaded current scope; please retry.', 'error')
+              showFeedback(t.scopeConflict, 'error')
             } else {
               showFeedback(errorMessage, 'error')
             }
@@ -735,6 +1117,51 @@
             mutating = false
             await refresh(forceSyncDraft)
           }
+        }
+
+        function handlePreviewWorkspace() {
+          void runMutation(async () => {
+            const result = await window.orca.plugin.request('workspace.preview')
+            if (result && result.ok && result.suggestedName) {
+              workspacePreview = {
+                workspaceId: result.workspaceId,
+                suggestedName: result.suggestedName
+              }
+              workspacePreviewInput.value = result.suggestedName
+              if (result.unchanged) {
+                showFeedback(t.workspaceUnchanged, 'neutral')
+              }
+            } else {
+              workspacePreview = null
+              workspacePreviewInput.value = ''
+              showFeedback(t.workspacePreviewEmpty, 'error')
+            }
+          }, t.workspacePreviewFailed)
+        }
+
+        function handleApplyWorkspace() {
+          if (!workspacePreview) return
+          const targetId = workspacePreview.workspaceId
+          const nextName = workspacePreviewInput.value.trim()
+          if (!nextName) {
+            showFeedback(t.workspaceNameEmpty, 'error')
+            return
+          }
+          void runMutation(async () => {
+            const result = await window.orca.plugin.request('workspace.apply', {
+              workspaceId: targetId,
+              name: nextName
+            })
+            workspacePreview = null
+            workspacePreviewInput.value = ''
+            if (result && result.renamed && result.name) {
+              showFeedback(t.workspaceRenamed(result.name), 'success')
+            } else if (result && result.unchanged) {
+              showFeedback(t.workspaceUnchanged, 'neutral')
+            } else {
+              showFeedback(t.workspaceRenameFailed, 'error')
+            }
+          }, t.workspaceRenameFailed)
         }
 
         function handleSaveModel() {
@@ -748,15 +1175,15 @@
             try {
               parsed = new URL(nextEndpoint)
             } catch {
-              showFeedback('Enter a valid full http(s) endpoint URL.', 'error')
+              showFeedback(t.invalidEndpoint, 'error')
               return
             }
             if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
-              showFeedback('Endpoint URL must start with http:// or https://.', 'error')
+              showFeedback(t.invalidProtocol, 'error')
               return
             }
             if (!nextModel) {
-              showFeedback('Enter a model name.', 'error')
+              showFeedback(t.emptyModel, 'error')
               return
             }
           }
@@ -774,9 +1201,36 @@
                   await window.orca.settings.set('model', nextModel)
                 }
               }
-              showFeedback('Model settings saved.', 'success')
+              showFeedback(t.modelSaved, 'success')
             },
-            'Failed to save model settings.',
+            t.modelSaveFailed,
+            true
+          )
+        }
+
+        function handleSavePrefs() {
+          if (!window.orca || isBusy() || !state.loaded || !hasPrefsChanges()) return
+          const maxLen = Number.parseInt(String(prefsDraft.maxTitleLength), 10)
+          const debounce = Number.parseInt(String(prefsDraft.debounceMs), 10)
+          if (!Number.isInteger(maxLen) || maxLen < 8 || maxLen > 80) {
+            showFeedback(t.invalidMaxLen, 'error')
+            return
+          }
+          if (!Number.isInteger(debounce) || debounce < 250 || debounce > 10000) {
+            showFeedback(t.invalidDebounce, 'error')
+            return
+          }
+          const nextLang = prefsDraft.language
+          const nextCliPath = prefsDraft.cliPath.trim()
+          void runMutation(
+            async () => {
+              if (nextLang !== state.language) await window.orca.settings.set('language', nextLang)
+              if (maxLen !== state.maxTitleLength) await window.orca.settings.set('maxTitleLength', maxLen)
+              if (debounce !== state.debounceMs) await window.orca.settings.set('debounceMs', debounce)
+              if (nextCliPath !== state.cliPath) await window.orca.settings.set('cliPath', nextCliPath)
+              showFeedback(t.prefsSaved, 'success')
+            },
+            t.prefsSaveFailed,
             true
           )
         }
@@ -786,58 +1240,84 @@
           const expectedSecretKey = currentScopeKey
           const value = secretInput.value.trim()
           if (!expectedSecretKey) {
-            showFeedback('Save a valid provider and endpoint first.', 'error')
+            showFeedback(t.saveScopeFirst, 'error')
             return
           }
           if (!value) {
-            showFeedback('Enter a non-empty API key.', 'error')
+            showFeedback(t.enterApiKey, 'error')
             return
           }
           void runMutation(async () => {
             await window.orca.plugin.request('secrets.set', { value, expectedSecretKey })
             secretInput.value = ''
-            showFeedback('API key saved to OS keyring.', 'success')
-          }, 'Failed to save API key.')
+            showFeedback(t.keySaved, 'success')
+          }, t.keySaveFailed)
         }
+
+        previewWorkspaceBtn.addEventListener('click', handlePreviewWorkspace)
+        applyWorkspaceBtn.addEventListener('click', handleApplyWorkspace)
+        cancelWorkspaceBtn.addEventListener('click', () => {
+          workspacePreview = null
+          workspacePreviewInput.value = ''
+          showFeedback('')
+          render()
+        })
+        workspacePreviewInput.addEventListener('keydown', event => {
+          if (event.key === 'Enter') {
+            event.preventDefault()
+            handleApplyWorkspace()
+          } else if (event.key === 'Escape') {
+            event.preventDefault()
+            workspacePreview = null
+            workspacePreviewInput.value = ''
+            render()
+          }
+        })
 
         providerSelect.addEventListener('change', () => {
           draft.provider = providerSelect.value
           modelDirty = hasModelChanges()
           render()
         })
-
         endpointInput.addEventListener('input', () => {
           draft.endpoint = endpointInput.value
           modelDirty = hasModelChanges()
           render()
         })
-
         modelInput.addEventListener('input', () => {
           draft.model = modelInput.value
           modelDirty = hasModelChanges()
           render()
         })
-
         saveModelBtn.addEventListener('click', handleSaveModel)
 
-        renameWorkspaceBtn.addEventListener('click', () => {
-          void runMutation(async () => {
-            const result = await window.orca.plugin.request('workspace.rename')
-            if (result && result.renamed && result.name) {
-              showFeedback('Workspace renamed to: ' + result.name, 'success')
-            } else if (result && result.unchanged) {
-              showFeedback('Workspace name is already up to date.', 'neutral')
-            } else {
-              showFeedback((result && result.reason) || 'Could not summarize workspace.', 'error')
-            }
-          }, 'Failed to rename workspace.')
+        languageSelect.addEventListener('change', () => {
+          prefsDraft.language = languageSelect.value
+          prefsDirty = hasPrefsChanges()
+          render()
         })
+        maxLenInput.addEventListener('input', () => {
+          prefsDraft.maxTitleLength = maxLenInput.value
+          prefsDirty = hasPrefsChanges()
+          render()
+        })
+        debounceInput.addEventListener('input', () => {
+          prefsDraft.debounceMs = debounceInput.value
+          prefsDirty = hasPrefsChanges()
+          render()
+        })
+        cliPathInput.addEventListener('input', () => {
+          prefsDraft.cliPath = cliPathInput.value
+          prefsDirty = hasPrefsChanges()
+          render()
+        })
+        savePrefsBtn.addEventListener('click', handleSavePrefs)
 
         toggleBtn.addEventListener('click', () => {
           const nextEnabled = !state.enabled
           void runMutation(async () => {
             await window.orca.settings.set('enabled', nextEnabled)
-          }, 'Could not update automatic naming state.')
+          }, t.toggleFailed)
         })
 
         refreshBtn.addEventListener('click', () => {
@@ -845,7 +1325,6 @@
         })
 
         saveSecretBtn.addEventListener('click', handleSaveSecret)
-
         secretInput.addEventListener('keydown', event => {
           if (event.key === 'Enter') {
             event.preventDefault()
@@ -859,8 +1338,8 @@
           void runMutation(async () => {
             await window.orca.plugin.request('secrets.delete', { expectedSecretKey })
             secretInput.value = ''
-            showFeedback('API key removed.', 'success')
-          }, 'Failed to remove API key.')
+            showFeedback(t.keyRemoved, 'success')
+          }, t.keyRemoveFailed)
         })
 
         if (window.orca) {

@@ -74,7 +74,7 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
     return secretKey
   }
   const summary = (input: Context, signal: AbortSignal, localOnly?: boolean) => summarize(input, config, model, signal, localOnly)
-  const workspace = workspaceActions(orca.host, targets, summary, lifetime.signal, log)
+  const workspace = workspaceActions(orca.host, targets, summary, () => config.maxTitleLength, lifetime.signal, log)
   const turns = new Turns({
     targets, config: () => config, clock: deps.clock ?? clock, log,
     summary,
@@ -151,6 +151,8 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
     listeners.push(orca.settings.onDidChange(() => { void refresh().catch(() => log('host_failed')) }),
       orca.commands.register('toggle', () => orca.settings.set('enabled', !config.enabled)),
       orca.panels.handle('workspace.status', workspace.status),
+      orca.panels.handle('workspace.preview', workspace.previewCurrentWorkspace),
+      orca.panels.handle('workspace.apply', workspace.applyWorkspaceRename),
       orca.panels.handle('workspace.rename', workspace.renameCurrentWorkspace),
       orca.commands.register('renameWorkspace', async () => {
         const result = await workspace.renameCurrentWorkspace()

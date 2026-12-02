@@ -55,13 +55,13 @@
     "settings": [
       {
         "key": "enabled",
-        "title": "Automatic tab naming",
+        "title": "自动命名标签页",
         "type": "boolean",
         "default": true
       },
       {
         "key": "provider",
-        "title": "Summary provider",
+        "title": "摘要引擎",
         "type": "string",
         "default": "heuristic",
         "enum": [
@@ -73,19 +73,19 @@
       },
       {
         "key": "endpoint",
-        "title": "Full model API endpoint",
+        "title": "模型 API 完整地址",
         "type": "string",
         "default": ""
       },
       {
         "key": "model",
-        "title": "Model name",
+        "title": "模型名称",
         "type": "string",
         "default": ""
       },
       {
         "key": "language",
-        "title": "Title language",
+        "title": "标题语言",
         "type": "string",
         "default": "auto",
         "enum": [
@@ -96,7 +96,7 @@
       },
       {
         "key": "maxTitleLength",
-        "title": "Maximum title length",
+        "title": "最大标题长度",
         "type": "integer",
         "default": 32,
         "minimum": 8,
@@ -104,7 +104,7 @@
       },
       {
         "key": "debounceMs",
-        "title": "Completion delay (ms)",
+        "title": "对话完成后的防抖延迟（毫秒）",
         "type": "integer",
         "default": 1200,
         "minimum": 250,
@@ -112,7 +112,7 @@
       },
       {
         "key": "cliPath",
-        "title": "Absolute Orca CLI path",
+        "title": "Orca CLI 绝对路径",
         "type": "string",
         "default": ""
       }
