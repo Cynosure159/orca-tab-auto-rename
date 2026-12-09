@@ -54,6 +54,18 @@ test('Terminal uses layout tab title, only resolves a complete single pane, and 
   assert.equal(await cli.resolve(change, signal), undefined)
 })
 
+test('titles resolve paused Chat and Terminal keys to their current names', async () => {
+  const cli = new CliTabRenamer(async () => ({ agents: [
+    { kind: 'chat', hostId: 'local', orcaSessionId: 'chat1', paneKey: 'structured-agent-session-chat1:leaf', title: 'Chat topic' },
+    { kind: 'terminal', hostId: 'local', worktreeId: 'folder:test', paneKey: 'tab:leaf', title: 'Terminal topic' },
+    { kind: 'chat', hostId: 'remote', orcaSessionId: 'remote', paneKey: 'p', title: 'Remote' },
+    { kind: 'chat', hostId: 'local', orcaSessionId: 'blank', paneKey: 'p', title: null }] }),
+  async () => assert.fail())
+  assert.deepEqual([...(await cli.titles(signal))], [
+    ['chat:chat1', 'Chat topic'],
+    [JSON.stringify(['local', 'folder:test', 'tab']), 'Terminal topic']])
+})
+
 test('unusable explicit CLI yields the degradation signal', async () => {
   await assert.rejects(localCli(() => 'relative')([], signal), err => err instanceof CliUnavailable)
 })

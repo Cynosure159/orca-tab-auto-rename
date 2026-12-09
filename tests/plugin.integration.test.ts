@@ -183,14 +183,32 @@ test('multiple paused tabs need an explicit selection; target RPC resumes only t
   const host = mockHost({ storage: { titles: records }, results: {
     'workspace.list': { workspaces: [], truncated: false }, 'statusBar.update': { ok: true } } })
   const worker = await mountWorker({default: (orca: OrcaWorkerApi) => activate(orca, {
-    cli: async () => assert.fail(), fetch: async () => assert.fail(), clock: new FakeClock() }), deactivate}, {host})
+    cli: async args => {
+      assert.deepEqual(args, ['agent', 'list'])
+      return { agents: [
+        { kind: 'chat', hostId: 'local', orcaSessionId: 'A', paneKey: 'structured-agent-session-a:leaf', title: 'Private A' },
+        { kind: 'chat', hostId: 'local', orcaSessionId: 'B', paneKey: 'structured-agent-session-b:leaf', title: 'Private B' }] }
+    }, fetch: async () => assert.fail(), clock: new FakeClock() }), deactivate}, {host})
   try {
     await worker.command('resume')
-    const choices = ['A', 'B'].map(id => ({key: 'chat:' + id, kind: 'chat', label: 'Chat ' + id}))
+    const choices = ['A', 'B'].map(id => ({key: 'chat:' + id, kind: 'chat', label: 'Private ' + id}))
     assert.deepEqual(await worker.request('targets.listPaused'), choices)
     assert.deepEqual(await worker.request('targets.resume', {key: 'chat:A'}), {resumed: true})
     assert.deepEqual(await worker.request('targets.listPaused'), choices.slice(1))
     assert.deepEqual(host.data().storage.titles, { 'chat:B': records['chat:B'] })
+  } finally { await worker.deactivate() }
+})
+
+test('paused list falls back to the saved title when the CLI cannot report current names', async () => {
+  const records = { 'chat:A': { lastAppliedTitle: 'Private subject A', pausedByManualEdit: true } }
+  const host = mockHost({ storage: { titles: records }, results: {
+    'workspace.list': { workspaces: [], truncated: false }, 'statusBar.update': { ok: true } } })
+  const worker = await mountWorker({default: (orca: OrcaWorkerApi) => activate(orca, {
+    cli: async () => { throw new CliUnavailable() }, fetch: async () => assert.fail(), clock: new FakeClock() }), deactivate}, {host})
+  try {
+    assert.deepEqual(await worker.request('targets.listPaused'),
+      [{ key: 'chat:A', kind: 'chat', label: 'Private subject A' }])
+    assert.ok(worker.logs.join(' ').includes('target_unavailable'))
   } finally { await worker.deactivate() }
 })
 

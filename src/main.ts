@@ -185,11 +185,25 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
         await orca.secrets.delete(await expectedCredentialKey(input))
         return { configured: false }
       }),
-      orca.panels.handle('targets.listPaused', () => paused().map(key => {
-        const chat = key.startsWith('chat:')
-        const id = chat ? key.slice(5) : JSON.parse(key)[2]
-        return { key, kind: chat ? 'chat' : 'terminal', label: (chat ? 'Chat ' : 'Terminal ') + id }
-      })),
+      orca.panels.handle('targets.listPaused', async () => {
+        const keys = paused()
+        let titles = new Map<string, string>()
+        if (keys.length) {
+          const controller = new AbortController()
+          const timer = setTimeout(() => controller.abort(), 2000)
+          try {
+            titles = await targets.titles(AbortSignal.any([lifetime.signal, controller.signal]))
+          } catch { log('target_unavailable') }
+          finally { clearTimeout(timer) }
+        }
+        return keys.map(key => {
+          const chat = key.startsWith('chat:')
+          const id = chat ? key.slice(5) : JSON.parse(key)[2]
+          const fallback = (chat ? 'Chat ' : 'Terminal ') + id
+          return { key, kind: chat ? 'chat' : 'terminal',
+            label: titles.get(key) || records[key]?.lastAppliedTitle || fallback }
+        })
+      }),
       orca.panels.handle('targets.resume', async input => {
         if (!input || typeof input !== 'object' || !('key' in input) || typeof input.key !== 'string') throw invalid()
         return { resumed: await resume(input.key) }

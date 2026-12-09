@@ -75,6 +75,21 @@ export class CliTabRenamer implements TabRenamer {
     if (!result.truncated) return new Set(result.agents.filter(a => a.kind === 'chat' && a.hostId === 'local').map(a => a.paneKey))
   }
 
+  /** Current name of every local Chat/Terminal target, keyed the same way Targets are. */
+  async titles(signal: AbortSignal) {
+    const { agents } = await this.cli(['agent', 'list'], signal) as { agents: Agent[] }
+    const titles = new Map<string, string>()
+    for (const agent of agents) {
+      if (agent.hostId !== 'local' || !agent.title) continue
+      if (agent.kind === 'chat') {
+        if (agent.orcaSessionId) titles.set('chat:' + agent.orcaSessionId, agent.title)
+      } else {
+        titles.set(JSON.stringify(['local', agent.worktreeId, agent.paneKey.split(':')[0]]), agent.title)
+      }
+    }
+    return titles
+  }
+
   async workspaceAgents(workspaceId: string, signal: AbortSignal) {
     const selector = /^(?:identity|folder):/.test(workspaceId) ? workspaceId : 'id:' + workspaceId
     const { agents } = await this.cli(['agent', 'list', '--worktree', selector], signal) as { agents: Agent[] }
