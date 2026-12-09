@@ -164,9 +164,44 @@ export function secretKey(provider: Provider, endpoint: URL) {
 }
 
 type Failure = 'provider_fallback' | 'target_unavailable' | 'turn_failed' | 'host_failed'
-export type Log = (code: Failure) => void
+export type FallbackReason =
+  | 'invalid_endpoint'
+  | 'keystore_unavailable'
+  | 'missing_key'
+  | 'timeout'
+  | 'network_error'
+  | 'invalid_json'
+  | 'empty_response'
+  | 'sensitive_output'
+  | `http_${number}`
+
+export type ModelOutcome =
+  | { ok: true; mode: 'model'; at: number }
+  | { ok: false; mode: 'fallback'; reason: FallbackReason; status?: number; at: number }
+
+export type ModelTestResult =
+  | { ok: true; endpoint: string; latencyMs: number }
+  | { ok: false; endpoint?: string; latencyMs: number; reason: FallbackReason; status?: number }
+
+export type Log = (code: Failure, reason?: FallbackReason) => void
 export function safeLogger(write: (message: string) => void): Log {
-  return code => write('tab-auto-rename ' + code)
+  return (code, reason) => write(reason ? 'tab-auto-rename ' + code + ' reason=' + reason : 'tab-auto-rename ' + code)
+}
+
+export function resolveEndpoint(provider: Provider, raw: string): URL | null {
+  if (provider === 'heuristic') return null
+  const trimmed = raw.trim()
+  if (!trimmed || !URL.canParse(trimmed)) return null
+  const endpoint = new URL(trimmed)
+  if (!['http:', 'https:'].includes(endpoint.protocol)) return null
+  if (endpoint.pathname === '/' || endpoint.pathname === '/v1' || endpoint.pathname === '/v1/')
+    endpoint.pathname = provider === 'anthropic' ? '/v1/messages' : '/v1/chat/completions'
+  return endpoint
+}
+
+export function isKeyOptional(provider: Provider, endpoint: URL): boolean {
+  return provider === 'local-http' || (provider === 'openai-compatible' &&
+    ['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname))
 }
 
 export interface ModelServices {
@@ -174,6 +209,86 @@ export interface ModelServices {
   key(name: string): Promise<string | null>
   fetch: typeof fetch
   log: Log
+  onOutcome?: (outcome: ModelOutcome) => void
+}
+
+function modelHeaders(anthropic: boolean, key: string | null): Record<string, string> {
+  const headers: Record<string, string> = { 'content-type': 'application/json' }
+  if (anthropic) headers['anthropic-version'] = '2023-06-01'
+  if (key) headers[anthropic ? 'x-api-key' : 'authorization'] = anthropic ? key : 'Bearer ' + key
+  return headers
+}
+
+function extractModelText(anthropic: boolean, data: unknown): string | undefined {
+  if (!data || typeof data !== 'object') return
+  const record = data as { content?: unknown; choices?: unknown }
+  const text = anthropic
+    ? (Array.isArray(record.content)
+      ? record.content.find((part): part is { type: string; text?: unknown } =>
+        Boolean(part && typeof part === 'object' && (part as { type?: unknown }).type === 'text'))?.text
+      : undefined)
+    : (Array.isArray(record.choices)
+      ? (record.choices[0] as { message?: { content?: unknown } } | undefined)?.message?.content
+      : undefined)
+  return typeof text === 'string' && text.trim() ? text : undefined
+}
+
+function hasSensitiveOutput(text: string, key?: string | null): boolean {
+  const normalized = clean(text).replace(/\s+/g, ' ').trim()
+  return Boolean((key && (text.includes(key) || normalized.includes(key))) ||
+    normalized.replace(sensitive, '') !== normalized || normalized.includes('[redacted]'))
+}
+
+class ModelFailure extends Error {
+  reason: FallbackReason
+  status?: number
+  constructor(reason: FallbackReason, status?: number) {
+    super(reason)
+    this.reason = reason
+    this.status = status
+  }
+}
+
+export async function testModelConnection(config: Config, services: ModelServices, signal: AbortSignal): Promise<ModelTestResult> {
+  const startedAt = Date.now()
+  const elapsed = () => Math.max(0, Date.now() - startedAt)
+  const endpoint = resolveEndpoint(config.provider, config.endpoint)
+  if (!endpoint) return { ok: false, latencyMs: elapsed(), reason: 'invalid_endpoint' }
+  if (!await services.protected()) return { ok: false, endpoint: endpoint.href, latencyMs: elapsed(), reason: 'keystore_unavailable' }
+  const key = await services.key(secretKey(config.provider, endpoint))
+  if (!key && !isKeyOptional(config.provider, endpoint))
+    return { ok: false, endpoint: endpoint.href, latencyMs: elapsed(), reason: 'missing_key' }
+  if (signal.aborted) return { ok: false, endpoint: endpoint.href, latencyMs: elapsed(), reason: 'network_error' }
+  const controller = new AbortController()
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, setting(config, 'modelTimeoutMs'))
+  const abort = () => controller.abort()
+  signal.addEventListener('abort', abort, { once: true })
+  try {
+    const anthropic = config.provider === 'anthropic'
+    const response = await services.fetch(endpoint, {
+      method: 'POST', redirect: 'error', headers: modelHeaders(anthropic, key), signal: controller.signal,
+      body: JSON.stringify({ model: config.model, max_tokens: 8, messages: [{ role: 'user', content: 'Reply with OK.' }] })
+    })
+    if (!response.ok) return { ok: false, endpoint: endpoint.href, latencyMs: elapsed(), reason: `http_${response.status}`, status: response.status }
+    let data: unknown
+    try { data = await response.json() }
+    catch {
+      return { ok: false, endpoint: endpoint.href, latencyMs: elapsed(),
+        reason: timedOut ? 'timeout' : controller.signal.aborted ? 'network_error' : 'invalid_json' }
+    }
+    if (!extractModelText(anthropic, data))
+      return { ok: false, endpoint: endpoint.href, latencyMs: elapsed(), reason: 'empty_response' }
+    return { ok: true, endpoint: endpoint.href, latencyMs: elapsed() }
+  } catch {
+    return { ok: false, endpoint: endpoint.href, latencyMs: elapsed(), reason: timedOut ? 'timeout' : 'network_error' }
+  } finally {
+    clearTimeout(timeout)
+    signal.removeEventListener('abort', abort)
+  }
 }
 
 export async function summarize(input: Context[] | WorkspaceInput, config: Config, services: ModelServices, signal: AbortSignal, localOnly = false) {
@@ -185,24 +300,33 @@ export async function summarize(input: Context[] | WorkspaceInput, config: Confi
     const topic = safeContext()?.topic
     return topic && title(heuristic(topic, config) ?? '', config.maxTitleLength, key)
   }
+  const recordFallback = (reason: FallbackReason, status?: number) => {
+    services.onOutcome?.({ ok: false, mode: 'fallback', reason, status, at: Date.now() })
+    return fallback()
+  }
   if (config.provider === 'heuristic') return fallback()
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), setting(config, 'modelTimeoutMs'))
+  let timedOut = false
+  const timeout = setTimeout(() => {
+    timedOut = true
+    controller.abort()
+  }, setting(config, 'modelTimeoutMs'))
   const abort = () => controller.abort()
   signal.addEventListener('abort', abort, { once: true })
   try {
-    const endpoint = new URL(config.endpoint)
-    if (!['http:', 'https:'].includes(endpoint.protocol) || !await services.protected()) return fallback()
+    const endpoint = resolveEndpoint(config.provider, config.endpoint)
+    const skipModel = localOnly || (workspace && !input.sessions.length)
+    if (skipModel) {
+      if (endpoint && await services.protected()) key = await services.key(secretKey(config.provider, endpoint))
+      return fallback()
+    }
+    if (!endpoint) throw new ModelFailure('invalid_endpoint')
+    if (!await services.protected()) return recordFallback('keystore_unavailable')
     key = await services.key(secretKey(config.provider, endpoint))
-    if (localOnly || (workspace && !input.sessions.length)) return fallback()
-    const keyOptional = config.provider === 'local-http' || (config.provider === 'openai-compatible' &&
-      ['127.0.0.1', 'localhost', '[::1]'].includes(endpoint.hostname))
-    if (!key && !keyOptional) return fallback()
+    if (!key && !isKeyOptional(config.provider, endpoint)) return recordFallback('missing_key')
     if (signal.aborted) return
-    if (controller.signal.aborted) return fallback()
+    if (controller.signal.aborted) return recordFallback(timedOut ? 'timeout' : 'network_error')
     const anthropic = config.provider === 'anthropic'
-    if (endpoint.pathname === '/v1' || endpoint.pathname === '/v1/')
-      endpoint.pathname = anthropic ? '/v1/messages' : '/v1/chat/completions'
     const task = workspace
       ? 'Name the entire workspace from the recent conversations across its tabs. Sessions and turns within each session are listed newest first. Capture their shared topic and give the latest main line of work the most weight.'
       : 'Name the current tab from the full recent conversation, ordered oldest to newest. If the latest turns only confirm, ask a follow-up, or continue prior work (e.g. “确认” or “开始修复”), keep the underlying topic. If the conversation clearly switches tasks, name the newest topic.'
@@ -212,24 +336,34 @@ export async function summarize(input: Context[] | WorkspaceInput, config: Confi
     const safeInput = safeContext()
     if (!safeInput) return
     const messages = [{ role: 'user', content: workspace ? JSON.stringify({ request: safeInput.text, reply: '' }) : safeInput.text }]
-    const headers: Record<string, string> = { 'content-type': 'application/json' }
-    if (anthropic) headers['anthropic-version'] = '2023-06-01'
-    if (key) headers[anthropic ? 'x-api-key' : 'authorization'] = anthropic ? key : 'Bearer ' + key
     const response = await services.fetch(endpoint, {
-      method: 'POST', redirect: 'error', headers, signal: controller.signal,
+      method: 'POST', redirect: 'error', headers: modelHeaders(anthropic, key), signal: controller.signal,
       body: JSON.stringify({ model: config.model, max_tokens: 80,
         ...(anthropic ? { system, messages } : { messages: [{ role: 'system', content: system }, ...messages] }) })
     })
-    if (!response.ok) throw new Error('provider')
-    const data = await response.json()
-    const result = anthropic ? data.content?.find((part: { type: string }) => part.type === 'text')?.text
-      : data.choices?.[0]?.message?.content
-    if (typeof result !== 'string' || !result.trim()) throw new Error('response')
-    return title(result, config.maxTitleLength, key)
-  } catch {
+    if (!response.ok) throw new ModelFailure(`http_${response.status}`, response.status)
+    let data: unknown
+    try { data = await response.json() }
+    catch {
+      if (timedOut) throw new ModelFailure('timeout')
+      if (controller.signal.aborted) throw new ModelFailure('network_error')
+      throw new ModelFailure('invalid_json')
+    }
+    const result = extractModelText(anthropic, data)
+    if (!result) throw new ModelFailure('empty_response')
+    const formatted = title(result, config.maxTitleLength, key)
+    if (!formatted) {
+      services.onOutcome?.({ ok: false, mode: 'fallback', reason: hasSensitiveOutput(result, key) ? 'sensitive_output' : 'empty_response', at: Date.now() })
+      return undefined
+    }
+    services.onOutcome?.({ ok: true, mode: 'model', at: Date.now() })
+    return formatted
+  } catch (error) {
     if (!signal.aborted) {
-      services.log('provider_fallback')
-      return fallback()
+      const reason: FallbackReason = error instanceof ModelFailure ? error.reason : timedOut ? 'timeout' : 'network_error'
+      const status = error instanceof ModelFailure ? error.status : undefined
+      services.log('provider_fallback', reason)
+      return recordFallback(reason, status)
     }
   } finally {
     clearTimeout(timeout)

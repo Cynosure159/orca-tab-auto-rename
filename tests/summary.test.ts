@@ -1,6 +1,6 @@
 import { assert, test } from 'orca/testing'
 import { mock } from 'node:test'
-import { context, latestVisible, secretKey, summarize, title } from '../src/summary.ts'
+import { context, latestVisible, resolveEndpoint, secretKey, summarize, testModelConnection, title, type FallbackReason, type ModelOutcome } from '../src/summary.ts'
 import { CliTabRenamer } from '../src/targets.ts'
 import { event } from './helpers.ts'
 import { defaults, type Provider } from '../src/types.ts'
@@ -49,10 +49,14 @@ test('titles preserve Chinese and emoji graphemes and reject sensitive values be
 const input = [{ request: 'Please fix parser', reply: 'done' }]
 function services() {
   const logs: string[] = []
+  const reasons: Array<FallbackReason | undefined> = []
+  const outcomes: ModelOutcome[] = []
   const names: string[] = []
   const calls: RequestInit[] = []
   const urls: string[] = []
-  return { logs, names, calls, urls, log: (code: string) => { logs.push(code) },
+  return { logs, reasons, outcomes, names, calls, urls,
+    log: (code: string, reason?: FallbackReason) => { logs.push(code); reasons.push(reason) },
+    onOutcome: (outcome: ModelOutcome) => { outcomes.push(outcome) },
     protected: async () => true, key: async (name: string): Promise<string | null> => { names.push(name); return 'secret-canary' },
     fetch: async (url: URL | RequestInfo, options?: RequestInit) => {
       urls.push(String(url))
@@ -76,16 +80,20 @@ test('providers select origin-scoped credentials, prompt roles and response form
       provider === 'anthropic' ? 'secret-canary' : 'Bearer secret-canary')
   }
 })
-test('providers expand v1 base URLs and preserve query parameters', async () => {
+test('providers expand root and v1 base URLs and preserve query parameters', async () => {
   for (const provider of ['openai-compatible', 'local-http', 'anthropic'] as const) {
     const path = provider === 'anthropic' ? '/v1/messages' : '/v1/chat/completions'
-    for (const base of ['/v1', '/v1/']) {
+    for (const base of ['', '/', '/v1', '/v1/']) {
       const svc = services()
       const endpoint = 'https://provider.test' + base + '?version=2'
       await summarize(input, { ...defaults, provider, endpoint }, svc, signal)
       assert.deepEqual(svc.urls, ['https://provider.test' + path + '?version=2'])
     }
   }
+  assert.equal(resolveEndpoint('local-http', 'http://127.0.0.1:3425')?.href, 'http://127.0.0.1:3425/v1/chat/completions')
+  assert.equal(resolveEndpoint('local-http', 'http://127.0.0.1:3425/api/chat')?.href, 'http://127.0.0.1:3425/api/chat')
+  assert.equal(resolveEndpoint('heuristic', 'http://127.0.0.1:3425'), null)
+  assert.equal(resolveEndpoint('local-http', 'ftp://127.0.0.1:3425'), null)
 })
 
 test('OpenAI-compatible loopback endpoints accept requests without an API key', async () => {
@@ -124,6 +132,102 @@ test('missing key/protection, offline, HTTP error, invalid JSON and timeout use 
     assert.equal(await pending, 'fix parser')
   } finally { mock.timers.reset() }
   assert.deepEqual(svc.logs, Array(4).fill('provider_fallback'))
+  assert.deepEqual(svc.reasons, ['network_error', 'http_429', 'invalid_json', 'timeout'])
+  assert.deepEqual(svc.outcomes.map(o => o.ok ? 'ok' : o.reason),
+    ['missing_key', 'keystore_unavailable', 'network_error', 'http_429', 'invalid_json', 'timeout'])
+})
+
+test('testModelConnection reports success, expanded endpoint, and structured failure reasons', async () => {
+  const svc = services()
+  const ok = await testModelConnection(
+    { ...defaults, provider: 'local-http', endpoint: 'http://127.0.0.1:3425', model: 'auto/deepseek-v4.1-flash-free' },
+    { ...svc, key: async () => null }, signal
+  )
+  assert.equal(ok.ok, true)
+  if (ok.ok) {
+    assert.equal(ok.endpoint, 'http://127.0.0.1:3425/v1/chat/completions')
+    assert.equal(typeof ok.latencyMs, 'number')
+  }
+  const badUrl = await testModelConnection({ ...defaults, provider: 'local-http', endpoint: 'not-a-url' }, svc, signal)
+  assert.deepEqual({ ok: badUrl.ok, reason: badUrl.ok ? null : badUrl.reason }, { ok: false, reason: 'invalid_endpoint' })
+  const noKeystore = await testModelConnection(
+    { ...defaults, provider: 'openai-compatible', endpoint: 'https://provider.test' },
+    { ...svc, protected: async () => false }, signal
+  )
+  assert.deepEqual({ ok: noKeystore.ok, reason: noKeystore.ok ? null : noKeystore.reason }, { ok: false, reason: 'keystore_unavailable' })
+  const noKey = await testModelConnection(
+    { ...defaults, provider: 'openai-compatible', endpoint: 'https://provider.test' },
+    { ...svc, key: async () => null }, signal
+  )
+  assert.deepEqual({ ok: noKey.ok, reason: noKey.ok ? null : noKey.reason }, { ok: false, reason: 'missing_key' })
+  const http404 = await testModelConnection(
+    { ...defaults, provider: 'local-http', endpoint: 'http://127.0.0.1:3425' },
+    { ...svc, fetch: async () => new Response('not found', { status: 404 }) }, signal
+  )
+  assert.equal(http404.ok, false)
+  if (!http404.ok) {
+    assert.equal(http404.reason, 'http_404')
+    assert.equal(http404.status, 404)
+  }
+  const badJson = await testModelConnection(
+    { ...defaults, provider: 'local-http', endpoint: 'http://127.0.0.1:3425' },
+    { ...svc, fetch: async () => new Response('not json') }, signal
+  )
+  assert.deepEqual({ ok: badJson.ok, reason: badJson.ok ? null : badJson.reason }, { ok: false, reason: 'invalid_json' })
+  const empty = await testModelConnection(
+    { ...defaults, provider: 'local-http', endpoint: 'http://127.0.0.1:3425' },
+    { ...svc, fetch: async () => Response.json({ choices: [{ message: { content: '   ' } }] }) }, signal
+  )
+  assert.deepEqual({ ok: empty.ok, reason: empty.ok ? null : empty.reason }, { ok: false, reason: 'empty_response' })
+
+  const anthSvc = services()
+  const anthOk = await testModelConnection(
+    { ...defaults, provider: 'anthropic', endpoint: 'https://anthropic.test', model: 'claude-3-5-haiku-latest' },
+    anthSvc, signal
+  )
+  assert.equal(anthOk.ok, true)
+  if (anthOk.ok) assert.equal(anthOk.endpoint, 'https://anthropic.test/v1/messages')
+  assert.equal((anthSvc.calls[0].headers as Record<string, string>)['anthropic-version'], '2023-06-01')
+  assert.equal((anthSvc.calls[0].headers as Record<string, string>)['x-api-key'], 'secret-canary')
+
+  const malformed = await testModelConnection(
+    { ...defaults, provider: 'anthropic', endpoint: 'https://anthropic.test' },
+    { ...svc, fetch: async () => Response.json({ content: 'not-an-array' }) }, signal
+  )
+  assert.deepEqual({ ok: malformed.ok, reason: malformed.ok ? null : malformed.reason }, { ok: false, reason: 'empty_response' })
+
+  const netErr = await testModelConnection(
+    { ...defaults, provider: 'local-http', endpoint: 'http://127.0.0.1:3425' },
+    { ...svc, fetch: async () => { throw new Error('ECONNREFUSED') } }, signal
+  )
+  assert.deepEqual({ ok: netErr.ok, reason: netErr.ok ? null : netErr.reason }, { ok: false, reason: 'network_error' })
+
+  mock.timers.enable({ apis: ['setTimeout'] })
+  try {
+    const pending = testModelConnection(
+      { ...defaults, provider: 'local-http', endpoint: 'http://127.0.0.1:3425', modelTimeoutMs: 2500 },
+      { ...svc, fetch: async (_url, init) => new Promise<Response>((_, reject) => init!.signal!.addEventListener('abort', () => reject(new Error('abort')))) },
+      signal
+    )
+    await new Promise<void>(resolve => setImmediate(resolve))
+    mock.timers.tick(2500)
+    const timedOut = await pending
+    assert.deepEqual({ ok: timedOut.ok, reason: timedOut.ok ? null : timedOut.reason }, { ok: false, reason: 'timeout' })
+  } finally { mock.timers.reset() }
+})
+
+test('localOnly summarization skips model errors and does not log provider_fallback or record outcome', async () => {
+  const svc = services()
+  assert.equal(
+    await summarize(input, { ...defaults, provider: 'openai-compatible', endpoint: 'not-a-url' }, svc, signal, true),
+    'fix parser'
+  )
+  assert.equal(
+    await summarize(input, { ...defaults, provider: 'openai-compatible', endpoint: 'https://provider.test' }, { ...svc, protected: async () => false }, signal, true),
+    'fix parser'
+  )
+  assert.deepEqual(svc.logs, [])
+  assert.deepEqual(svc.outcomes, [])
 })
 
 test('heuristic uses the request following a Markdown quotation', async () => {
