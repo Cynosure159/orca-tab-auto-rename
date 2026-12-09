@@ -18,6 +18,10 @@ coverage/
 .env.*
 !.env.example
 
+# Personal agent configuration (machine-specific)
+CLAUDE.local.md
+AGENTS.local.md
+
 # Logs
 *.log
 npm-debug.log*

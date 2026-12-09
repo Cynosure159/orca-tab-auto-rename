@@ -1,6 +1,6 @@
 # AGENTS.md
 
-本文件定义了 `orca-tab-auto-rename` 项目的开发背景、Agent/模型分工规则及工程规范。所有参与本项目的 Agent（包括主协调者与子 Agent / Orca Worker）必须遵守以下约定。
+本文件定义了 `orca-tab-auto-rename` 项目的开发背景与工程规范。所有参与本项目的 Agent（包括主协调者与子 Agent / Orca Worker）必须遵守以下约定；个人 / 本机配置（Agent 与模型路由、绝对路径等）见 `AGENTS.local.md`。
 
 ---
 
@@ -12,23 +12,14 @@
 
 ---
 
-## 2. Agent 与模型分工规则（强制）
+## 2. 任务分工与独立 Review
 
-在本项目中派发或执行任务时，必须严格按任务类型选择对应的 Agent 与模型：
+具体的 Agent / 模型路由属于个人本机配置，见未纳入版本控制的 `AGENTS.local.md`。
 
-| 任务类型 | 负责 Agent | 模型配置 | 路由约束 |
-| :--- | :--- | :--- | :--- |
-| **文档**（README、设计文档、使用指南、变更日志、`AGENTS.md` 等） | `antigravity` | `gemini 4 neon med`（`neon med`） | 默认 |
-| **UI 设计与编写**（插件面板、设置界面、样式与交互组件） | `antigravity` | `gemini 4 neon med`（`neon med`） | 默认 |
-| **分析**（需求分析、Orca API 可行性调研、方案设计、问题排查） | `codex` | `astra 6.2` | **非 route group** |
-| **开发**（插件清单、核心逻辑、配置项、构建脚本实现，不含 UI） | `codex` | `astra 6.2` | **非 route group** |
-| **测试**（单元测试、集成测试、Mock 测试、回归验证） | `codex` | `astra 6.2` | **非 route group** |
-| **Review**（代码审查、安全性检查、边界条件与 API 合规审查） | `codex` | `astra 6.2` | **非 route group** |
+项目级要求：
 
-### 执行要求
-1. **严格匹配**：任何核心后端/插件逻辑开发、分析、测试、Review 任务均应使用 `codex` 的 `astra 6.2` 模型，且**不得使用 route group**（必须直接指定该非 route group 模型）；文档以及 UI 设计与编写任务使用 `antigravity` 的 `gemini 4 neon med`（`neon med`）。
-2. **职责拆分**：若单个需求同时包含核心逻辑代码、UI 与文档编写，应拆分为独立子任务，分别交由对应模型完成。
-3. **独立 Review**：核心功能与关键改动在合并或交付前，应安排 `codex`（`astra 6.2`，非 route group）执行独立代码审查。
+1. **职责拆分**：若单个需求同时包含核心逻辑代码、UI 与文档编写，应拆分为独立子任务分别完成。
+2. **独立 Review**：核心功能与关键改动在合并或交付前，应执行独立代码审查。
 
 ---
 
@@ -36,10 +27,12 @@
 
 在分析与实现前，必须以本机 Orca 提供的权威类型定义为准，**不得臆测未提供的 Host API**：
 
-- **Host API 类型定义**：`/opt/Orca/resources/plugins/types/orca-host.d.ts`
-- **Worker 运行时类型**：`/opt/Orca/resources/plugins/types/orca-worker.d.ts`
-- **测试辅助类型**：`/opt/Orca/resources/plugins/types/orca-testing.d.ts`
-- **内置插件 Manifest 参考**：`/opt/Orca/resources/plugins/launch/`（`orca-plugin.json`）
+- Host API 类型定义：`orca-host.d.ts`
+- Worker 运行时类型：`orca-worker.d.ts`
+- 测试辅助类型：`orca-testing.d.ts`
+- 内置插件 Manifest 参考：`orca-plugin.json`
+
+> 上述文件在 Orca 安装目录的 `resources/plugins/types/` 下；本机具体路径属个人配置，见 `AGENTS.local.md`。
 
 ### 核心设计关注点
 1. **API 能力核实优先**：分析阶段需先确认当前 Orca Host API（及可用能力如 `agent.status.changed`、`terminal.read`、`agents.list`、`agent.listSessions`、`commands.run` 等）对「读取对话上下文」与「重命名指定 Agent Tab」的实际支持边界，明确可行实现路径。
