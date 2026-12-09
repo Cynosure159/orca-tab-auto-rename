@@ -134,6 +134,7 @@ test('credential RPC works from an empty store and offline/HTTP fallback never i
   const credential = ['ordinary', 'phrase', '482'].join('-')
   const endpoint = 'https://model.test/v1/chat'
   let topic = 'Repair editor', current = 'before', mode = 'success'
+  let completeRequest: ((response: Response) => void) | undefined
   const argv: string[][] = [], bodies: string[] = [], auth: string[] = []
   const cli: Cli = async args => {
     if (args[1] === 'list') return { agents: [{ kind: 'chat', hostId: 'local', orcaSessionId: 'chat1',
@@ -155,6 +156,7 @@ test('credential RPC works from an empty store and offline/HTTP fallback never i
       fetch: async (_url, init) => {
         auth.push(new Headers(init?.headers).get('authorization') ?? '')
         bodies.push(String(init!.body))
+        if (mode === 'pending') return new Promise<Response>(resolve => { completeRequest = resolve })
         if (mode === 'offline') throw Error(credential)
         if (mode === 'http') return new Response(credential, { status: 503 })
         return Response.json({choices: [{message: {content: 'Editor repair'}}]})
@@ -184,10 +186,20 @@ test('credential RPC works from an empty store and offline/HTTP fallback never i
     assert.equal(afterHttp.lastOutcome?.ok, false)
     assert.equal(afterHttp.lastOutcome?.reason, 'http_503')
     assert.equal(afterHttp.lastOutcome?.status, 503)
+    mode = 'pending'
+    topic = 'Repair delayed response'
+    await worker.emit('agent.status.changed', event('working', sequence++))
+    await worker.emit('agent.status.changed', event('done', sequence++))
+    await clock.advance(2200)
+    assert.ok(completeRequest)
     await settings.set('model', 'other-model')
     await drain()
     const afterModelChange = await worker.request('secrets.status') as { lastOutcome?: unknown }
     assert.equal(afterModelChange.lastOutcome, null)
+    completeRequest(Response.json({ choices: [{ message: { content: 'Delayed repair' } }] }))
+    await drain()
+    assert.equal(current, 'Delayed repair')
+    assert.equal((await worker.request('secrets.status') as { lastOutcome: unknown }).lastOutcome, null)
     await worker.request('secrets.delete', {expectedSecretKey: scope.secretKey})
     assert.deepEqual(await worker.request('secrets.status'), { ...scope, configured: false })
     assert.deepEqual(host.data().secrets, {})

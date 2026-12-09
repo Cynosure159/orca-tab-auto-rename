@@ -1622,7 +1622,7 @@
           } finally {
             if (gen === modelTestGen) {
               testingModel = false
-              render()
+              void refresh(false)
             }
           }
         }

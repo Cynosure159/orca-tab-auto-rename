@@ -20,10 +20,14 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
   const targets = new CliTabRenamer(deps.cli ?? localCli(() => config.cliPath),
     async (terminalId, signal) => (await orca.host.call('terminal.read', { terminalId, maxLines: 120 }, { signal })).lines)
   let lastModelOutcome: ModelOutcome | null = null
+  let outcomeEpoch = 0
+  const invalidateOutcome = () => {
+    outcomeEpoch++
+    lastModelOutcome = null
+  }
   const model = {
     protected: async () => (await orca.host.call('secrets.protection')).status === 'os-keyring',
-    key: (name: string) => orca.secrets.get(name), fetch: deps.fetch ?? fetch, log,
-    onOutcome: (outcome: ModelOutcome) => { lastModelOutcome = outcome }
+    key: (name: string) => orca.secrets.get(name), fetch: deps.fetch ?? fetch, log
   }
   const status = async (text: string, warning = false) => {
     if (disposed) return
@@ -75,7 +79,12 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
       throw Object.assign(new Error('Credential scope changed.'), { code: 'conflict' })
     return secretKey
   }
-  const summary = (input: Context[] | WorkspaceInput, signal: AbortSignal, localOnly?: boolean) => summarize(input, config, model, signal, localOnly)
+  const summary = (input: Context[] | WorkspaceInput, signal: AbortSignal, localOnly?: boolean) => {
+    const epoch = outcomeEpoch
+    return summarize(input, config, { ...model, onOutcome: outcome => {
+      if (epoch === outcomeEpoch) lastModelOutcome = outcome
+    } }, signal, localOnly)
+  }
   const workspace = workspaceActions(orca.host, targets, summary, () => config, lifetime.signal, log)
   const turns = new Turns({
     targets, config: () => config, clock: deps.clock ?? clock, log,
@@ -89,7 +98,7 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
           const workspace = workspaces.find(w => w.id === (event.workspaceListId ?? event.workspaceId))
           if (workspace && (!workspace.hostId || workspace.hostId === 'local')) {
             const { context } = await targets.weakRead(event.terminalId, signal, config)
-            if (context && !signal.aborted) candidate = await summarize(context, config, model, signal, true)
+            if (context && !signal.aborted) candidate = await summary(context, signal, true)
           }
         } catch { if (!signal.aborted) log('host_failed') }
       }
@@ -133,7 +142,7 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
     const prevModel = config.model
     config = { ...defaults, ...values } as Config
     if (config.provider !== prevProvider || config.endpoint !== prevEndpoint || config.model !== prevModel)
-      lastModelOutcome = null
+      invalidateOutcome()
     if (!config.enabled || !wasEnabled) turns.reset()
     if (!wasEnabled && config.enabled) ready = false
     if (config.enabled && (!wasEnabled || !ready)) await baseline(generation)
@@ -192,12 +201,12 @@ export async function activate(orca: OrcaWorkerApi, deps: Dependencies = {}) {
         if (!input || typeof input !== 'object' || !('value' in input) ||
           typeof input.value !== 'string' || !input.value.trim()) throw invalid()
         await orca.secrets.set(await expectedCredentialKey(input), input.value.trim())
-        lastModelOutcome = null
+        invalidateOutcome()
         return { configured: true }
       }),
       orca.panels.handle('secrets.delete', async input => {
         await orca.secrets.delete(await expectedCredentialKey(input))
-        lastModelOutcome = null
+        invalidateOutcome()
         return { configured: false }
       }),
       orca.panels.handle('targets.listPaused', () => paused().map(key => {
