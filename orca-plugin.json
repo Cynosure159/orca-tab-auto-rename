@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "tab-auto-rename",
   "name": "Auto-name agent tabs",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Automatically summarizes completed agent turns and renames local Chat and single-pane Terminal tabs without stealing focus, with manual-rename protection, optional LLM summaries, and on-demand workspace renaming.",
   "author": {
     "name": "Cynosure159",
