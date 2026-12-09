@@ -64,8 +64,14 @@ test('background workspace working baseline survives startup and re-enable; manu
     await clock.advance(2000)
     assert.equal(writes.at(-1), 'After re-enable')
     assert.deepEqual(worker.refusals, [])
-    assert.ok(worker.logs.includes('tab-auto-rename provider_fallback'))
+    assert.ok(worker.logs.some(line => line.startsWith('tab-auto-rename provider_fallback reason=')))
     assert.ok(!/Fix parser|New subject|private-reply|hidden-value|private-key|raw-error/.test(worker.logs.join(' ')))
+    const status = await worker.request('secrets.status') as { lastOutcome?: { ok: boolean; reason?: string } }
+    assert.equal(status.lastOutcome?.ok, false)
+    assert.equal(status.lastOutcome?.reason, 'network_error')
+    const probe = await worker.request('model.test') as { ok: boolean; reason?: string }
+    assert.equal(probe.ok, false)
+    assert.equal(probe.reason, 'network_error')
   } finally { await worker.deactivate() }
   assert.equal(clock.waits.size, 0)
 })
@@ -142,16 +148,20 @@ test('credential RPC works from an empty store and offline/HTTP fallback never i
   const host = mockHost({ settings: { provider: 'openai-compatible', endpoint },
     results: { 'workspace.list': { workspaces: [], truncated: false }, 'statusBar.update': { ok: true },
       'secrets.protection': { status: 'os-keyring' } } })
-  const worker = await mountWorker({ default: (orca: OrcaWorkerApi) => activate(orca, { cli, clock,
-    fetch: async (_url, init) => {
-      auth.push(new Headers(init?.headers).get('authorization') ?? '')
-      bodies.push(String(init!.body))
-      if (mode === 'offline') throw Error(credential)
-      if (mode === 'http') return new Response(credential, { status: 503 })
-      return Response.json({choices: [{message: {content: 'Editor repair'}}]})
-    } }), deactivate }, {host})
+  let settings!: OrcaWorkerApi['settings']
+  const worker = await mountWorker({ default: (orca: OrcaWorkerApi) => {
+    settings = orca.settings
+    return activate(orca, { cli, clock,
+      fetch: async (_url, init) => {
+        auth.push(new Headers(init?.headers).get('authorization') ?? '')
+        bodies.push(String(init!.body))
+        if (mode === 'offline') throw Error(credential)
+        if (mode === 'http') return new Response(credential, { status: 503 })
+        return Response.json({choices: [{message: {content: 'Editor repair'}}]})
+      } })
+  }, deactivate }, {host})
   try {
-    const scope = { provider: 'openai-compatible', endpoint, secretKey: 'apiKey:openai-compatible:https://model.test', protection: 'os-keyring' }
+    const scope = { provider: 'openai-compatible', endpoint, secretKey: 'apiKey:openai-compatible:https://model.test', protection: 'os-keyring', keyOptional: false, lastOutcome: null }
     assert.deepEqual(await worker.request('secrets.status'), { ...scope, configured: false })
     await assert.rejects(worker.request('secrets.set', {value: '  ', expectedSecretKey: scope.secretKey}))
     await worker.request('secrets.set', {value: credential, expectedSecretKey: scope.secretKey})
@@ -170,6 +180,14 @@ test('credential RPC works from an empty store and offline/HTTP fallback never i
     assert.deepEqual(argv.map(args => args.at(-1)), ['--name=Editor repair', '--name=Repair offline', '--name=Repair http'])
     assert.ok(!JSON.stringify(argv).includes(credential))
     assert.ok(!worker.logs.join(' ').includes(credential))
+    const afterHttp = await worker.request('secrets.status') as { lastOutcome?: { ok: boolean; reason?: string; status?: number } }
+    assert.equal(afterHttp.lastOutcome?.ok, false)
+    assert.equal(afterHttp.lastOutcome?.reason, 'http_503')
+    assert.equal(afterHttp.lastOutcome?.status, 503)
+    await settings.set('model', 'other-model')
+    await drain()
+    const afterModelChange = await worker.request('secrets.status') as { lastOutcome?: unknown }
+    assert.equal(afterModelChange.lastOutcome, null)
     await worker.request('secrets.delete', {expectedSecretKey: scope.secretKey})
     assert.deepEqual(await worker.request('secrets.status'), { ...scope, configured: false })
     assert.deepEqual(host.data().secrets, {})

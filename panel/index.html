@@ -459,7 +459,7 @@
 
             <div id="remote-fields" class="secret-controls">
               <div class="field">
-                <label id="endpoint-label" class="field-label" for="endpoint-input">完整模型 API 地址</label>
+                <label id="endpoint-label" class="field-label" for="endpoint-input">模型 API 地址（支持 Base URL）</label>
                 <input
                   id="endpoint-input"
                   class="input mono"
@@ -469,6 +469,7 @@
                   spellcheck="false"
                   disabled
                 />
+                <p id="endpoint-preview" class="hint mono" style="word-break: break-all" hidden></p>
               </div>
 
               <div class="field">
@@ -489,7 +490,13 @@
               <button id="save-model-btn" class="btn btn-primary" type="button" disabled>
                 保存模型设置
               </button>
+              <button id="test-model-btn" class="btn" type="button" disabled>
+                测试连接
+              </button>
             </div>
+
+            <p id="model-test-result" class="feedback" role="status" hidden></p>
+            <p id="model-outcome-hint" class="hint" hidden></p>
 
             <div class="divider"></div>
 
@@ -650,12 +657,33 @@
             modelHeading: '摘要模型与凭据',
             providerLabel: '摘要引擎',
             optHeuristic: 'heuristic（本地规则，无需 API）',
-            endpointLabel: '完整模型 API 地址',
+            endpointLabel: '模型 API 地址（支持 Base URL）',
+            endpointPreview: url => '实际请求：POST ' + url,
             modelLabel: '模型名称',
             saveModel: '保存模型设置',
+            testModel: '测试连接',
+            testingModel: '测试中…',
+            testModelOk: ms => '连接成功（' + ms + 'ms）',
+            testModelFailed: detail => '连接失败：' + detail,
+            testModelError: '测试连接请求失败。',
+            lastOutcomeModel: '最近一次摘要：模型生效',
+            lastOutcomeFallback: detail => '最近一次摘要：已回退本地（' + detail + '）',
+            reasonInvalidEndpoint: '接口地址无效',
+            reasonKeystoreUnavailable: '系统钥匙串不可用',
+            reasonMissingKey: '未配置 API 密钥',
+            reasonTimeout: '请求超时',
+            reasonNetworkError: '无法连接到模型服务',
+            reasonInvalidJson: '响应不是有效 JSON',
+            reasonEmptyResponse: '模型返回为空',
+            reasonSensitiveOutput: '输出包含敏感内容已被拦截',
+            reasonHttp401: 'HTTP 401（密钥无效或无权限）',
+            reasonHttp403: 'HTTP 403（拒绝访问）',
+            reasonHttp404: 'HTTP 404（请检查 API 路径）',
+            reasonHttp429: 'HTTP 429（请求过于频繁或额度不足）',
+            reasonHttp: code => 'HTTP ' + code,
             modelSaved: '模型设置已保存。',
             modelSaveFailed: '保存模型设置失败。',
-            invalidEndpoint: '请输入有效的完整 http(s) 接口地址。',
+            invalidEndpoint: '请输入有效的 http(s) 接口地址或 Base URL。',
             invalidProtocol: '接口地址必须以 http:// 或 https:// 开头。',
             emptyModel: '请输入模型名称。',
             apiKeyLabel: 'API 密钥',
@@ -676,7 +704,7 @@
             hintEndpointReq: '请先在上方填写有效的 http(s) 地址并保存。',
             hintKeystoreOff: '系统钥匙串不可用，外部模型请求将自动回退到本地 heuristic 模式。',
             hintConfigured: '当前引擎与接口源已在系统钥匙串中保存 API 密钥。',
-            hintOptional: 'local-http 模式下 API 密钥可选；若本地服务需要鉴权可在此保存。',
+            hintOptional: '当前本地接口的 API 密钥可选；若本地服务需要鉴权可在此保存。',
             hintNotSet: '输入 API 密钥以启用该接口的外部模型摘要。',
             saveScopeFirst: '请先保存有效的摘要引擎与接口地址。',
             enterApiKey: '请输入非空的 API 密钥。',
@@ -745,12 +773,33 @@
             modelHeading: 'Summary Model & Credential',
             providerLabel: 'Summary provider',
             optHeuristic: 'heuristic (Local, no API)',
-            endpointLabel: 'Full model API endpoint',
+            endpointLabel: 'Model API endpoint (Base URL supported)',
+            endpointPreview: url => 'Effective request: POST ' + url,
             modelLabel: 'Model name',
             saveModel: 'Save model settings',
+            testModel: 'Test connection',
+            testingModel: 'Testing…',
+            testModelOk: ms => 'Connected (' + ms + 'ms)',
+            testModelFailed: detail => 'Connection failed: ' + detail,
+            testModelError: 'Connection test failed.',
+            lastOutcomeModel: 'Last summary: model active',
+            lastOutcomeFallback: detail => 'Last summary: local fallback (' + detail + ')',
+            reasonInvalidEndpoint: 'Invalid endpoint URL',
+            reasonKeystoreUnavailable: 'OS keyring unavailable',
+            reasonMissingKey: 'API key not set',
+            reasonTimeout: 'Request timed out',
+            reasonNetworkError: 'Could not reach model server',
+            reasonInvalidJson: 'Response is not valid JSON',
+            reasonEmptyResponse: 'Empty model response',
+            reasonSensitiveOutput: 'Output blocked by credential filter',
+            reasonHttp401: 'HTTP 401 (invalid API key)',
+            reasonHttp403: 'HTTP 403 (forbidden)',
+            reasonHttp404: 'HTTP 404 (check endpoint path)',
+            reasonHttp429: 'HTTP 429 (rate limited or quota exceeded)',
+            reasonHttp: code => 'HTTP ' + code,
             modelSaved: 'Model settings saved.',
             modelSaveFailed: 'Failed to save model settings.',
-            invalidEndpoint: 'Enter a valid full http(s) endpoint URL.',
+            invalidEndpoint: 'Enter a valid http(s) endpoint or Base URL.',
             invalidProtocol: 'Endpoint URL must start with http:// or https://.',
             emptyModel: 'Enter a model name.',
             apiKeyLabel: 'API key',
@@ -771,7 +820,7 @@
             hintEndpointReq: 'Enter a valid http(s) endpoint above and save first.',
             hintKeystoreOff: 'OS keyring is unavailable; external model requests fall back to local heuristic.',
             hintConfigured: 'An API key is stored in the OS keyring for this provider and endpoint origin.',
-            hintOptional: 'API key is optional for local-http; save one if your local server requires auth.',
+            hintOptional: 'API key is optional for this local endpoint; save one if your local server requires auth.',
             hintNotSet: 'Enter an API key to enable external summarization for this endpoint.',
             saveScopeFirst: 'Save a valid provider and endpoint first.',
             enterApiKey: 'Enter a non-empty API key.',
@@ -851,9 +900,13 @@
         const remoteFields = document.getElementById('remote-fields')
         const endpointLabel = document.getElementById('endpoint-label')
         const endpointInput = document.getElementById('endpoint-input')
+        const endpointPreview = document.getElementById('endpoint-preview')
         const modelLabel = document.getElementById('model-label')
         const modelInput = document.getElementById('model-input')
         const saveModelBtn = document.getElementById('save-model-btn')
+        const testModelBtn = document.getElementById('test-model-btn')
+        const modelTestResult = document.getElementById('model-test-result')
+        const modelOutcomeHint = document.getElementById('model-outcome-hint')
         const apiKeyLabel = document.getElementById('apikey-label')
         const protectionValue = document.getElementById('protection-value')
         const credHint = document.getElementById('cred-hint')
@@ -936,6 +989,7 @@
           endpointLabel.textContent = t.endpointLabel
           modelLabel.textContent = t.modelLabel
           saveModelBtn.textContent = t.saveModel
+          testModelBtn.textContent = testingModel ? t.testingModel : t.testModel
           apiKeyLabel.textContent = t.apiKeyLabel
           secretInput.placeholder = t.secretPlaceholder
           saveSecretBtn.textContent = t.saveKey
@@ -1029,8 +1083,63 @@
         let modelDirty = false
         let prefsDirty = false
         let mutating = false
+        let testingModel = false
+        let modelTestGen = 0
+        let modelTestState = null
         let refreshing = false
         let refreshGen = 0
+
+        function resolvePreviewUrl(provider, raw) {
+          if (provider === 'heuristic') return null
+          const trimmed = String(raw || '').trim()
+          if (!trimmed) return null
+          try {
+            const url = new URL(trimmed)
+            if (url.protocol !== 'http:' && url.protocol !== 'https:') return null
+            if (url.pathname === '/' || url.pathname === '/v1' || url.pathname === '/v1/') {
+              url.pathname = provider === 'anthropic' ? '/v1/messages' : '/v1/chat/completions'
+            }
+            return url.href
+          } catch {
+            return null
+          }
+        }
+
+        function formatReason(reason, status) {
+          if (reason === 'invalid_endpoint') return t.reasonInvalidEndpoint
+          if (reason === 'keystore_unavailable') return t.reasonKeystoreUnavailable
+          if (reason === 'missing_key') return t.reasonMissingKey
+          if (reason === 'timeout') return t.reasonTimeout
+          if (reason === 'network_error') return t.reasonNetworkError
+          if (reason === 'invalid_json') return t.reasonInvalidJson
+          if (reason === 'empty_response') return t.reasonEmptyResponse
+          if (reason === 'sensitive_output') return t.reasonSensitiveOutput
+          const code = typeof status === 'number'
+            ? status
+            : (typeof reason === 'string' && reason.startsWith('http_') ? Number(reason.slice(5)) : NaN)
+          if (code === 401) return t.reasonHttp401
+          if (code === 403) return t.reasonHttp403
+          if (code === 404) return t.reasonHttp404
+          if (code === 429) return t.reasonHttp429
+          if (Number.isFinite(code)) return t.reasonHttp(code)
+          return String(reason || '')
+        }
+
+        function renderModelTestResult() {
+          if (!modelTestState || state.provider === 'heuristic' || hasModelChanges()) {
+            modelTestResult.hidden = true
+            modelTestResult.textContent = ''
+            return
+          }
+          modelTestResult.hidden = false
+          if (modelTestState.ok) {
+            modelTestResult.className = 'feedback feedback-success'
+            modelTestResult.textContent = t.testModelOk(modelTestState.latencyMs)
+          } else {
+            modelTestResult.className = 'feedback feedback-error'
+            modelTestResult.textContent = t.testModelFailed(formatReason(modelTestState.reason, modelTestState.status))
+          }
+        }
 
         function showFeedback(message, tone = 'neutral') {
           feedbackEl.textContent = message
@@ -1046,7 +1155,7 @@
         }
 
         function isBusy() {
-          return mutating || refreshing
+          return mutating || refreshing || testingModel
         }
 
         function hasModelChanges() {
@@ -1109,7 +1218,18 @@
           const hintPair = placeholders[draft.provider] || placeholders['openai-compatible']
           endpointInput.placeholder = hintPair.endpoint
           modelInput.placeholder = hintPair.model
+          const previewUrl = resolvePreviewUrl(draft.provider, draft.endpoint)
+          if (!draftIsHeuristic && previewUrl) {
+            endpointPreview.textContent = t.endpointPreview(previewUrl)
+            endpointPreview.hidden = false
+          } else {
+            endpointPreview.textContent = ''
+            endpointPreview.hidden = true
+          }
           saveModelBtn.disabled = locked || !hasModelChanges()
+          testModelBtn.textContent = testingModel ? t.testingModel : t.testModel
+          testModelBtn.disabled = locked || state.provider === 'heuristic' || hasModelChanges() || !resolvePreviewUrl(state.provider, state.endpoint)
+          renderModelTestResult()
 
           savePrefsBtn.disabled = locked || !hasPrefsChanges()
 
@@ -1117,6 +1237,16 @@
           protectionValue.textContent = status.protection === 'os-keyring' ? t.keyring : t.keyringUnavailable
 
           const savedIsHeuristic = state.provider === 'heuristic'
+          const outcome = status.lastOutcome
+          if (!savedIsHeuristic && !hasModelChanges() && outcome) {
+            modelOutcomeHint.hidden = false
+            modelOutcomeHint.textContent = outcome.ok
+              ? t.lastOutcomeModel
+              : t.lastOutcomeFallback(formatReason(outcome.reason, outcome.status))
+          } else {
+            modelOutcomeHint.hidden = true
+            modelOutcomeHint.textContent = ''
+          }
           const hasScope = Boolean(status.secretKey)
           const keyringReady = status.protection === 'os-keyring'
           const scopeUnsaved = draft.provider !== state.provider || draft.endpoint.trim() !== state.endpoint
@@ -1136,7 +1266,7 @@
           } else if (status.configured) {
             setBadge(credBadge, t.badgeConfigured, 'success')
             credHint.textContent = t.hintConfigured
-          } else if (state.provider === 'local-http') {
+          } else if (status.keyOptional || state.provider === 'local-http') {
             setBadge(credBadge, t.badgeOptional, 'neutral')
             credHint.textContent = t.hintOptional
           } else {
@@ -1259,6 +1389,17 @@
             for (const pref of numericPrefs) {
               nextState[pref.key] = typeof settings[pref.key] === 'number' ? settings[pref.key] : pref.fallback
             }
+            const prevConfigured = Boolean(state.secretStatus && state.secretStatus.configured)
+            const nextConfigured = Boolean(secretStatus && secretStatus.configured)
+            if (
+              state.loaded &&
+              (nextState.provider !== state.provider ||
+                nextState.endpoint !== state.endpoint ||
+                nextState.model !== state.model ||
+                nextConfigured !== prevConfigured)
+            ) {
+              modelTestState = null
+            }
             state = nextState
             syncDraftsFromState(forceSyncDraft)
           } catch {
@@ -1273,7 +1414,7 @@
         }
 
         async function runMutation(action, errorMessage, forceSyncDraft = false) {
-          if (!window.orca || mutating || refreshing || !state.loaded) return
+          if (!window.orca || isBusy() || !state.loaded) return
           mutating = true
           showFeedback('')
           render()
@@ -1426,6 +1567,7 @@
           void runMutation(async () => {
             await window.orca.plugin.request('secrets.set', { value, expectedSecretKey })
             secretInput.value = ''
+            modelTestState = null
             showFeedback(t.keySaved, 'success')
           }, t.keySaveFailed)
         }
@@ -1450,22 +1592,66 @@
           }
         })
 
+        async function handleTestModel() {
+          if (!window.orca || isBusy() || !state.loaded || state.provider === 'heuristic' || hasModelChanges()) return
+          const gen = ++modelTestGen
+          const snapshot = {
+            provider: state.provider,
+            endpoint: state.endpoint,
+            model: state.model,
+            scopeKey: currentScopeKey
+          }
+          testingModel = true
+          modelTestState = null
+          showFeedback('')
+          render()
+          try {
+            const result = await window.orca.plugin.request('model.test')
+            if (
+              gen !== modelTestGen ||
+              state.provider !== snapshot.provider ||
+              state.endpoint !== snapshot.endpoint ||
+              state.model !== snapshot.model ||
+              currentScopeKey !== snapshot.scopeKey
+            ) {
+              return
+            }
+            modelTestState = result && typeof result === 'object' ? result : { ok: false, reason: 'network_error', latencyMs: 0 }
+          } catch {
+            if (gen === modelTestGen) showFeedback(t.testModelError, 'error')
+          } finally {
+            if (gen === modelTestGen) {
+              testingModel = false
+              render()
+            }
+          }
+        }
+
         providerSelect.addEventListener('change', () => {
           draft.provider = providerSelect.value
           modelDirty = hasModelChanges()
+          modelTestState = null
           render()
         })
         endpointInput.addEventListener('input', () => {
           draft.endpoint = endpointInput.value
           modelDirty = hasModelChanges()
+          modelTestState = null
           render()
         })
         modelInput.addEventListener('input', () => {
           draft.model = modelInput.value
           modelDirty = hasModelChanges()
+          modelTestState = null
           render()
         })
-        saveModelBtn.addEventListener('click', handleSaveModel)
+        saveModelBtn.addEventListener('click', () => {
+          modelTestState = null
+          handleSaveModel()
+        })
+        testModelBtn.addEventListener('click', () => {
+          void handleTestModel()
+        })
 
         languageSelect.addEventListener('change', () => {
           prefsDraft.language = languageSelect.value
@@ -1497,7 +1683,10 @@
           if (!mutating) void refresh(true)
         })
 
-        saveSecretBtn.addEventListener('click', handleSaveSecret)
+        saveSecretBtn.addEventListener('click', () => {
+          modelTestState = null
+          handleSaveSecret()
+        })
         secretInput.addEventListener('keydown', event => {
           if (event.key === 'Enter') {
             event.preventDefault()
@@ -1511,6 +1700,7 @@
           void runMutation(async () => {
             await window.orca.plugin.request('secrets.delete', { expectedSecretKey })
             secretInput.value = ''
+            modelTestState = null
             showFeedback(t.keyRemoved, 'success')
           }, t.keyRemoveFailed)
         })
@@ -1523,10 +1713,10 @@
             render()
           })
           window.orca.settings.onDidChange(() => {
-            if (!mutating) void refresh(false)
+            if (!mutating && !testingModel) void refresh(false)
           })
           window.orca.on('workspace.changed', () => {
-            if (!mutating) void refresh(false)
+            if (!mutating && !testingModel) void refresh(false)
           })
           void refresh(true)
         }
