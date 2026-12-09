@@ -3,6 +3,32 @@
   "id": "tab-auto-rename",
   "name": "Auto-name agent tabs",
   "version": "0.1.0",
+  "description": "Automatically summarizes completed agent turns and renames local Chat and single-pane Terminal tabs without stealing focus, with manual-rename protection, optional LLM summaries, and on-demand workspace renaming.",
+  "author": {
+    "name": "Cynosure159",
+    "url": "https://github.com/Cynosure159"
+  },
+  "repository": "https://github.com/Cynosure159/orca-tab-auto-rename",
+  "homepage": "https://github.com/Cynosure159/orca-tab-auto-rename",
+  "license": "MIT",
+  "cover": {
+    "path": "images/cover.jpg",
+    "alt": "Generic agent tabs (Agent 1, Agent 2, Agent 3) automatically renamed into descriptive task titles (Fix OAuth Refresh, Refactor SQLite Sync, Add Tab Auto-Rename)"
+  },
+  "screenshots": [
+    {
+      "path": "images/screenshot-dark.png",
+      "alt": "Auto-name agent tabs running in dark theme with renamed Chat and Terminal tabs, workspace card, and per-tab paused list",
+      "caption": "Automatic tab renaming and per-tab pause/resume controls in dark theme",
+      "theme": "dark"
+    },
+    {
+      "path": "images/screenshot-light.png",
+      "alt": "Auto-name agent tabs sidebar in light theme and Chinese locale showing workspace rename preview and OpenAI-compatible model settings with OS Keyring",
+      "caption": "Workspace rename preview and optional LLM model configuration in light theme (zh-CN)",
+      "theme": "light"
+    }
+  ],
   "execution": "trusted-worker",
   "main": "src/main.ts",
   "engines": {
