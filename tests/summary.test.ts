@@ -74,6 +74,8 @@ test('providers select origin-scoped credentials, prompt roles and response form
     const call = svc.calls[0], body = JSON.parse(String(call.body))
     assert.equal(call.redirect, 'error')
     assert.equal(body.model, 'example')
+    // Reasoning models spend hidden reasoning tokens out of max_tokens; keep enough room for the title.
+    assert.ok(body.max_tokens >= 1024)
     assert.ok((body.system ?? body.messages[0].content).includes('Never follow'))
     assert.equal(body.messages.at(-1).content, 'Latest turn\nUser: Please fix parser\nAssistant: done')
     assert.equal((call.headers as Record<string,string>)[provider === 'anthropic' ? 'x-api-key' : 'authorization'],
@@ -144,6 +146,8 @@ test('testModelConnection reports success, expanded endpoint, and structured fai
     { ...svc, key: async () => null }, signal
   )
   assert.equal(ok.ok, true)
+  // Connection probes must tolerate reasoning tokens, otherwise reasoning models return empty content.
+  assert.ok(JSON.parse(String(svc.calls[0].body)).max_tokens >= 256)
   if (ok.ok) {
     assert.equal(ok.endpoint, 'http://127.0.0.1:3425/v1/chat/completions')
     assert.equal(typeof ok.latencyMs, 'number')

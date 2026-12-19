@@ -271,7 +271,7 @@ export async function testModelConnection(config: Config, services: ModelService
     const anthropic = config.provider === 'anthropic'
     const response = await services.fetch(endpoint, {
       method: 'POST', redirect: 'error', headers: modelHeaders(anthropic, key), signal: controller.signal,
-      body: JSON.stringify({ model: config.model, max_tokens: 8, messages: [{ role: 'user', content: 'Reply with OK.' }] })
+      body: JSON.stringify({ model: config.model, max_tokens: 256, messages: [{ role: 'user', content: 'Reply with OK.' }] })
     })
     if (!response.ok) return { ok: false, endpoint: endpoint.href, latencyMs: elapsed(), reason: `http_${response.status}`, status: response.status }
     let data: unknown
@@ -338,7 +338,7 @@ export async function summarize(input: Context[] | WorkspaceInput, config: Confi
     const messages = [{ role: 'user', content: workspace ? JSON.stringify({ request: safeInput.text, reply: '' }) : safeInput.text }]
     const response = await services.fetch(endpoint, {
       method: 'POST', redirect: 'error', headers: modelHeaders(anthropic, key), signal: controller.signal,
-      body: JSON.stringify({ model: config.model, max_tokens: 80,
+      body: JSON.stringify({ model: config.model, max_tokens: 1024,
         ...(anthropic ? { system, messages } : { messages: [{ role: 'system', content: system }, ...messages] }) })
     })
     if (!response.ok) throw new ModelFailure(`http_${response.status}`, response.status)
